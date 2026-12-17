@@ -125,6 +125,12 @@ var BOOT = <?!= bootJson ?>;
     return new Promise(function (resolve) {
       var fail = function (e) { resolve({ ok: false, network: true, error: '通信に失敗しました（' + (e && e.message || e) + '）' }); };
       if (IS_GAS) google.script.run.withSuccessHandler(resolve).withFailureHandler(fail).api(name, args, { snap: true });
+      else if (window.API_URL) {
+        // GitHub Pages 版：Apps Script の doPost に送る（text/plain なので事前確認の通信が発生しない）
+        fetch(window.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ name: name, args: args, ctx: { snap: true } }), redirect: 'follow' })
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then(resolve, fail);
+      }
       else if (window.DEMO_API) setTimeout(function () { resolve(window.DEMO_API(name, args, { snap: true })); }, 400);
       else fail('サーバーにつながっていません');
     });
@@ -165,7 +171,7 @@ var BOOT = <?!= bootJson ?>;
   }
 
   function saving(state) {
-    $('sv').textContent = state === 'err' ? '再送信中…' : state ? '保存中…' : '';
+    $('sv').textContent = state === 'err' ? '再送信中…' : state === 'sync' ? '更新中…' : state ? '保存中…' : '';
   }
 
   // 操作：まず手元のルールで確かめ、通れば即座に画面へ反映。保存は裏で行う
@@ -190,28 +196,36 @@ var BOOT = <?!= bootJson ?>;
       sending = false;
       if (res.network && ++op.tries < 4) { saving('err'); setTimeout(flush, 3000); return; }
       pending.shift();
-      if (res.snapshot) SNAP = res.snapshot;
+      if (res.snapshot) { SNAP = res.snapshot; remember(); }
       if (!res.ok) toast('保存できませんでした：' + res.error, true);
       if (pending.length) { refresh(true); flush(); } else { saving(false); refresh(true); }
     });
   }
 
   // ほかの人の変更を取り込む（1分ごと・画面に戻ったとき）
-  function sync() {
+  function sync(force) {
     if (sending || pending.length || !SNAP) return;
+    if (force) saving('sync');
     rpc('snapshot', []).then(function (res) {
-      if (res.ok && !sending && !pending.length) { SNAP = res.data; refresh(true); }
+      if (force) saving(false);
+      if (res.ok && !sending && !pending.length) { SNAP = res.data; remember(); refresh(true); }
     });
   }
   setInterval(sync, 60000);
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') sync(); });
 
+  // GitHub Pages 版では、前回のデータを覚えておいて開いた瞬間に表示し、裏で最新に入れ替える
+  var CACHE = 'taikaiBoard.snapshot.v1';
+  function remember() { if (window.API_URL && SNAP) { try { localStorage.setItem(CACHE, JSON.stringify(SNAP)); } catch (e) {} } }
+  if (window.API_URL && !SNAP) { try { SNAP = JSON.parse(localStorage.getItem(CACHE) || 'null'); } catch (e) { SNAP = null; } }
+
   function loadAll() {
+    if (SNAP && window.API_URL) { refresh(); sync(true); return; }
     if (SNAP) { refresh(); return; }
     $('app').innerHTML = '<p class="empty">読み込み中…</p>';
     rpc('snapshot', []).then(function (res) {
       if (!res.ok) { $('app').innerHTML = '<div class="card">' + esc(res.error) + '</div>'; return; }
-      SNAP = res.data; refresh();
+      SNAP = res.data; remember(); refresh();
     });
   }
 

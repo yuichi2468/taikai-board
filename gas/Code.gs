@@ -102,6 +102,21 @@ function normalizeDate_(v) {
 
 // ───────────── Webアプリ ─────────────
 
+/**
+ * GitHub Pages など外に置いた画面からの呼び出し口。
+ * 本文は {"name": 操作名, "args": [...], "ctx": {...}} の JSON（text/plain で送られてくる）。
+ */
+function doPost(e) {
+  var res;
+  try {
+    var body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    res = api(String(body.name || ''), body.args || [], body.ctx || {});
+  } catch (err) {
+    res = { ok: false, error: '送られてきた内容を読めませんでした。' };
+  }
+  return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
+}
+
 function doGet(e) {
   var tpl = HtmlService.createTemplateFromFile('Index');
   var boot = { tid: String((e && e.parameter && e.parameter.t) || ''), appUrl: ScriptApp.getService().getUrl() || '' };

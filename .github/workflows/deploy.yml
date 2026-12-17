@@ -43,3 +43,24 @@ jobs:
           DESC="$(git log -1 --format=%h) $(git log -1 --format=%s | cut -c1-60)"
           clasp update-deployment "$DEPLOYMENT_ID" --description "$DESC"
           clasp list-deployments
+
+  pages:
+    # Apps Script の更新が終わってから、画面を GitHub Pages に公開する
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 画面を組み立てる
+        run: python3 tools/build.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

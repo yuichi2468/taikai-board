@@ -29,4 +29,13 @@ html = html.replace('<?!= bootJson ?>', '{"tid":"","appUrl":""}')
 html = html.replace('<base target="_top">\n', '')
 (base/'demo').mkdir(exist_ok=True)
 (base/'demo/index.html').write_text(html)
-print('ok', len(html))
+
+# 3) GitHub Pages 用 site/index.html（データは Apps Script の doPost 経由）
+API_URL = 'https://script.google.com/macros/s/AKfycbyYdo6THUcp795F0--dX6oAVHrJjG67JBw9qnjvX40RuCED_tSvIXK1ha3E5AsIRTmR4g/exec'
+site = (base/'gas/Index.html').read_text()
+site = site.replace(include, logicjs + '<script>window.API_URL = %s;</script>\n' % repr(API_URL).replace("'", '"'))
+site = site.replace('<?!= bootJson ?>', '{"tid":"","appUrl":""}').replace('<base target="_top">\n', '')
+assert '<?' not in site
+(base/'site').mkdir(exist_ok=True)
+(base/'site/index.html').write_text(site)
+print('ok', len(html), len(site))

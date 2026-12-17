@@ -3,3 +3,4 @@ demo/index.html
 node_modules/
 .clasprc.json
 tools/update_taikai.py
+site/
