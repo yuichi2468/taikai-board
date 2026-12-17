@@ -1,3 +1,5 @@
-*.py
-__pycache__/
+gas/LogicJs.html
+demo/index.html
+node_modules/
 .clasprc.json
+tools/update_taikai.py

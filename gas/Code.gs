@@ -189,4 +189,3 @@ function resetData() {
   });
   if (ui) ui.alert('空にしました。');
 }
-

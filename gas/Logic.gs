@@ -486,4 +486,3 @@ function seedSample_(db, today) {
   apiSaveEntry(db, 'U011', 'T001', INTENT.NO, '');
   apiSaveEntry(db, 'U012', 'T002', INTENT.YES, '相方募集中');
 }
-

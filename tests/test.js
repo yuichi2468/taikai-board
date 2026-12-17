@@ -1,0 +1,60 @@
+// 処理ルールのテスト： node tests/test.js
+const fs=require('fs'),vm=require('vm');
+const path=require('path');const base=path.join(__dirname,'..')+'/';
+const ctx={console};vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(base+'gas/Logic.gs','utf8')+'\n'+fs.readFileSync(base+'shared/MemoryDb.js','utf8'),ctx);
+const db=new ctx.MemoryDb(); ctx.seedSample_(db,new Date(2026,11,17));
+let fails=0;
+const A=(n,a,c)=>ctx.demoApi(db,n,a,c);
+const ok=(cond,msg)=>{console.log((cond?'PASS ':'FAIL ')+msg); if(!cond) fails++;};
+let b=A('board',['T001','U001']).data;
+ok(b.counts.yes===7,'yes count 7 (got '+b.counts.yes+')');
+ok(b.teams.length===2 && b.teams[0].status==='確定','confirmed team first');
+ok(b.groups.seeking.map(x=>x.name).join()==='山本,中村','seeking = 山本,中村 got '+b.groups.seeking.map(x=>x.name));
+ok(b.groups.unanswered.length===16-7-1-1,'unanswered 7 got '+b.groups.unanswered.length);
+// confirm with too few
+let r=A('setTeamConfirmed',['U006',b.teams[1].id,true]); ok(!r.ok && /あと1人/.test(r.error),'cannot confirm 2/3: '+r.error);
+// non-leader add
+r=A('addMember',['U008',b.teams[1].id,'U009']); ok(!r.ok,'non-leader cannot add');
+r=A('addMember',['U006',b.teams[1].id,'U008'],{tid:'T001',userId:'U006'}); ok(r.ok && r.board.groups.seeking.length===1,'leader adds seeking member');
+r=A('setTeamConfirmed',['U006',b.teams[1].id,true]); ok(r.ok,'confirm 3');
+r=A('addMember',['U001',b.teams[1].id,'U012']); ok(!r.ok && /確定済み/.test(r.error),'cannot add to confirmed');
+// person already in team cannot join another
+r=A('createTeam',['U004','T001','X']); ok(!r.ok,'member of team cannot create another');
+// intent change while in team blocked
+r=A('saveEntry',['U004','T001','出ない','']); ok(!r.ok,'leave intent blocked while in team');
+// leave team flow
+r=A('setTeamConfirmed',['U003',b.teams[0].id,false]); ok(r.ok,'unconfirm');
+r=A('removeMember',['U004',b.teams[0].id,'U004']); ok(r.ok,'self leave');
+r=A('addMember',['U005',b.teams[0].id,'U013']); ok(r.ok,'non-creator member can add'); r=A('removeMember',['U013',b.teams[0].id,'U013']); ok(r.ok,'member leaves'); r=A('removeMember',['U003',b.teams[0].id,'U005']); ok(r.ok,'member removes other');
+r=A('saveEntry',['U004','T001','出ない','']); ok(r.ok,'now can say no');
+// max
+let t=A('createTeam',['U013','T001','五人']).data.teamId;
+['U014','U015','U016'].forEach(u=>A('addMember',['U013',t,u]));
+r=A('addMember',['U013',t,'U002']); ok(!r.ok && /最大/.test(r.error),'max 4 enforced');
+// same-day: create another tournament same date
+const d=A('board',['T001']).data.tournament.date;
+let nt=A('createTournament',['U001',{name:'同日大会',date:d,format:'ペア'}]).data.tournamentId;
+r=A('createTeam',['U013',nt,'P']); ok(!r.ok && /同じ日/.test(r.error),'same-day double team blocked');
+r=A('saveEntry',['U009',nt,'出る','']); ok(r.ok && /同じ日/.test(r.data.warning),'same-day yes warning');
+r=A('createTournament',['U005',{name:'x',date:d,format:'個人'}]); ok(!r.ok,'non-admin cannot create tournament');
+// solo
+r=A('saveEntry',['U002','T003','出る','']); b=A('board',['T003','U002']).data;
+ok(b.teams.length===1&&b.teams[0].status==='確定'&&b.me.teamId,'solo auto-confirmed');
+r=A('saveEntry',['U002','T003','出ない','']); b=A('board',['T003','U002']).data;
+ok(r.ok&&b.teams.length===0,'solo cancel removes');
+// closed tournament
+A('setTournamentStatus',['U001','T002','締切']);
+r=A('saveEntry',['U005','T002','出る','']); ok(!r.ok,'closed blocks member');
+r=A('saveEntry',['U001','T002','出る','']); ok(r.ok,'admin can still edit');
+// leader alone leaves -> disband
+let p=A('createTeam',['U010','T001','ソロ']).data.teamId;
+r=A('removeMember',['U010',p,'U010']); ok(r.ok&&r.data.disbanded,'disband when alone');
+// bootstrap
+let bs=A('bootstrap',['U003']).data; ok(bs.tournaments.length===4 && bs.me.name==='鈴木','bootstrap '+bs.tournaments.map(x=>x.name));
+// escape: names with html
+r=A('createTeam',['U011','T001','<img src=x onerror=alert(1)>']); ok(r.ok,'html-ish name stored as text (escaped in UI)');
+r=A('createTeam',['U002','T001',''],{tid:'T001',userId:'U002'}); ok(r.ok && r.board.teams.some(x=>x.label==='佐藤' && x.name===''),'unnamed team ok');
+let ut=r.data.teamId; A('addMember',['U002',ut,'U012']); A('addMember',['U002',ut,'U009']); A('setTeamConfirmed',['U002',ut,true]); r=A('renameTeam',['U002',ut,'あとから命名'],{tid:'T001',userId:'U002'}); ok(r.ok && r.board.teams.some(x=>x.name==='あとから命名' && x.status==='確定'),'rename after confirm');
+console.log('log rows',db.all('log').length, 'fails',fails);
+process.exit(fails?1:0);

@@ -1,17 +1,36 @@
-# 大会ボード（Google Apps Script Webアプリ）
+# 大会ボード
 
-参加意思・チーム作りを管理する大会ボード。データは Google スプレッドシートに保存されます。
+モルックサークルの大会ごとに「誰が出るか」「どのチームが確定したか」「誰がチームを探しているか」を一画面で見るためのWebアプリです。Googleスプレッドシート＋Apps Script で動きます。
 
-- `コード.js` … Webアプリの入口（doGet / api）
-- `Logic.js` … 処理ルール（大会・参加意思・チーム）
-- `Index.html` … 画面
-- `LogicJs.html` … Logic.js を画面側でも使うためのコピー（Logic.js を直したら作り直す）
+## しくみ
 
-## 反映のしかた
+- `main` ブランチに変更が入ると、GitHub Actions がテストを通したうえで Apps Script にアップロードし、公開中のWebアプリを新しい版に更新します。URLは変わりません。
+- データはスプレッドシート（メンバー・大会・参加意思・チーム・所属・操作記録の6シート）にあります。
+
+## ファイル
+
+| 場所 | 中身 |
+| --- | --- |
+| `gas/Code.gs` | スプレッドシートの読み書き、Webアプリの入口、メニュー |
+| `gas/Logic.gs` | 処理ルール（参加意思、チーム、確定など）。サーバーと画面の両方で使う |
+| `gas/Index.html` | 画面 |
+| `gas/LogicJs.html` | 自動生成（`tools/build.py`）。画面側で処理ルールを使うためのもの。編集しない |
+| `shared/MemoryDb.js` | 画面側・テスト・デモ用の手元データ |
+| `tests/test.js` | 処理ルールのテスト（`node tests/test.js`） |
+| `tools/build.py` | `gas/LogicJs.html` とデモ版 `demo/index.html` を作る |
+
+## 最初に一度だけ：認証情報の登録
+
+GitHub Actions が Apps Script に反映するには、clasp のログイン情報を GitHub の「シークレット」に登録します。
+
+1. clasp でログイン済みのPCで、`C:\Users\<ユーザー名>\.clasprc.json` をメモ帳で開き、中身をすべてコピーする（人に見せたり送ったりしない）
+2. GitHub のこのリポジトリで Settings → Secrets and variables → Actions → New repository secret
+3. Name に `CLASPRC_JSON`、Secret にコピーした中身を貼って Add secret
+4. Actions タブの「Apps Script に反映」→ Run workflow で動作を確かめる
+
+## 手元で確かめる
 
 ```
-clasp push --force
-clasp update-deployment AKfycbyYdo6THUcp795F0--dX6oAVHrJjG67JBw9qnjvX40RuCED_tSvIXK1ha3E5AsIRTmR4g --description "説明"
+node tests/test.js
+python3 tools/build.py   # demo/index.html をブラウザで開くとデモ版が動く
 ```
-
-公開中のデプロイIDをそのまま更新するので、WebアプリのURLは変わりません。
