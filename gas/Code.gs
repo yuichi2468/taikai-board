@@ -46,6 +46,7 @@ SheetDb.prototype.load_ = function (table) {
 SheetDb.prototype.all = function (table) { return this.load_(table).rows; };
 
 SheetDb.prototype.insert = function (table, obj) {
+  if (table === 'log') return this.appendLog_(obj);
   var t = this.load_(table);
   var line = t.cols.map(function (k) { return k && obj[k] !== undefined && obj[k] !== null ? String(obj[k]) : ''; });
   t.sheet.appendRow(line);
@@ -54,6 +55,18 @@ SheetDb.prototype.insert = function (table, obj) {
   Object.defineProperty(copy, '_row', { value: t.sheet.getLastRow(), enumerable: false, writable: true });
   t.rows.push(copy);
   return copy;
+};
+
+/** 操作記録は読み込まずに末尾へ足すだけにする（記録が何万行に増えても書き込みの速さが変わらないように） */
+SheetDb.prototype.appendLog_ = function (obj) {
+  var sh = this.sheet_('log');
+  if (!this.logCols) {
+    var labelToKey = {};
+    SCHEMA.log.forEach(function (c) { labelToKey[c[1]] = c[0]; });
+    this.logCols = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0].map(function (h) { return labelToKey[String(h).trim()] || null; });
+  }
+  sh.appendRow(this.logCols.map(function (k) { return k && obj[k] !== undefined && obj[k] !== null ? String(obj[k]) : ''; }));
+  return obj;
 };
 
 SheetDb.prototype.update = function (table, id, patch) {
