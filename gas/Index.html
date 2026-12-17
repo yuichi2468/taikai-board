@@ -29,6 +29,9 @@ a{color:var(--grass2)}
 .top{background:var(--grass);color:#fff;padding:12px max(16px,4vw);display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
 .top h1{font-size:20px;margin:0;flex:1;line-height:1.2;cursor:pointer}
 .top h1 small{font-size:13px;font-weight:500;opacity:.8;margin-left:6px}
+.top h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#helpBtn{padding-left:12px;padding-right:12px;flex:none}.top .me{flex:none}
+@media(max-width:420px){.top h1 small{display:none}.top{gap:8px}}
 .sv{font-size:13px;opacity:.85;white-space:nowrap}
 .me{background:rgba(255,255,255,.16);color:#fff;border-radius:999px;min-height:40px}
 main{max-width:880px;margin:0 auto;padding:16px max(16px,4vw) 64px}
@@ -81,6 +84,9 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .toast.err{background:var(--red);color:#fff}
 .modal{position:fixed;inset:0;background:rgba(10,20,12,.55);display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;z-index:10;overflow:auto}
 .modal .card{width:100%;max-width:440px}
+.modal .card.help{max-width:600px;line-height:1.75}
+.help h4{margin:16px 0 4px;font-size:15px;color:var(--grass)}
+.help ul,.help ol{margin:0 0 6px;padding-left:1.3em}.help li{margin-bottom:3px}.help p{margin:0 0 6px}
 .namelist{max-height:55vh;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:10px}
 .namelist button{background:var(--bg);border:1.5px solid var(--line)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
@@ -94,6 +100,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 <header class="top">
   <h1 id="home" class="r" title="大会一覧へ">大会ボード<small>試作版</small></h1>
   <span id="sv" class="sv" aria-live="polite"></span>
+  <button id="helpBtn" class="me" aria-label="使い方">使い方</button>
   <button id="meBtn" class="me">名前を選ぶ</button>
 </header>
 <main id="app"><p class="empty">読み込み中…</p></main>
@@ -244,7 +251,7 @@ var BOOT = <?!= bootJson ?>;
   // ───── 名前選択 ─────
   function pickName() {
     var html = '<div class="modal" id="nm"><div class="card"><h3 class="r" style="margin:0">あなたの名前を選んでください</h3>' +
-      '<p class="empty" style="margin:4px 0 8px">パスワードはありません。自分の名前を選んでください。</p>' +
+      '<p class="empty" style="margin:4px 0 8px">パスワードはありません。自分の名前を選んでください。 <button class="sm ghost" id="nmhelp" type="button">使い方を見る</button></p>' +
       '<input id="nmq" placeholder="名前で絞り込む" autocomplete="off">' +
       '<div class="namelist" id="nml"></div>' +
       '<div class="tools" style="margin-top:12px"><span class="empty">一覧に自分の名前がない人</span>' +
@@ -266,6 +273,7 @@ var BOOT = <?!= bootJson ?>;
       if (S.view === 'board') openBoard(S.tid, true); else goList();
     });
     if ($('nmc')) $('nmc').onclick = function () { $('modal').innerHTML = ''; };
+    $('nmhelp').onclick = function () { showHelp(); };
     $('nmreg').onclick = function () {
       var nm = $('nmnew').value.trim();
       if (!nm) { toast('名前を入れてください。', true); return $('nmnew').focus(); }
@@ -283,7 +291,7 @@ var BOOT = <?!= bootJson ?>;
     $('meBtn').textContent = S.me ? S.me.name + (S.me.isAdmin ? '（管理者）' : '') + ' ▾' : '名前を選ぶ';
     var demo = window.DEMO_API ? '<div class="demo"><span>デモ版です。サンプルのメンバーと大会が入っています。変更はこのブラウザにだけ保存されます。</span><button class="sm ghost" id="demoReset">最初の状態に戻す</button></div>' : '';
     $('app').innerHTML = demo + (S.view === 'board' && S.board ? boardHtml(S.board) : listHtml());
-    if (!S.me && !$('nm')) pickName();
+    if (!S.me && !$('nm') && !$('hp')) pickName();
   }
 
   function fmtDate(d) {
@@ -475,6 +483,25 @@ var BOOT = <?!= bootJson ?>;
   }
 
   // ───── 操作 ─────
+
+  // ───── 使い方 ─────
+  var HELP = [
+    ['はじめて開いたとき', '<ul><li>一覧から自分の名前を押します。上の欄に名前の一部を入れると絞り込めます。</li><li>名前がない人は、下の欄に<b>サークルで呼ばれている名前</b>を入れて「登録する」を押します。</li><li>選んだ名前はこの端末に記憶されるので、次からは選ばずに開けます。別のスマホやブラウザで開いたときは、もう一度選んでください。</li><li>右上の名前を押すと選び直せます。<b>ほかの人の名前で操作しない</b>でください。</li></ul>'],
+    ['出る・出ないを答える', '<ul><li>大会を押して、「あなたの回答」で<b>出る・検討中・出ない</b>を押します。押した時点で保存されます。</li><li>「ひとこと」に「午前だけ参加できます」などを書いて「保存」も押せます。</li><li><b>個人戦</b>は「出る」を押せば出場確定です。</li><li>チームに入っている間は「出ない」にできません。先にチームを抜けてください。</li></ul>'],
+    ['チームやペアを組む', '<ul><li>「チームを作る（ペアを作る）」を押します。<b>チーム名は空のままでOK</b>です。あとから決められます。</li><li>リーダーはいません。チームのメンバーなら誰でも、追加・確定・名前決めができます。</li><li><b>メンバーを追加</b>：一覧から選んで「追加」。</li><li><b>＋ サークル外の人を追加</b>：名前を入れるだけで追加できます（名前の横に「外」と出ます）。</li><li>人数がそろったら「このチームで確定」。メンバーを変えるときは「確定を解除」します。</li><li>同じ日の大会で入れるチームは、1人1つまでです。</li><li>ほかの人のチームに入りたいときは、そのメンバーに声をかけてください。「出る」と答えておけば「チーム探し中」に名前が出ます。</li></ul>'],
+    ['みんなに知らせる', '<ul><li>大会ページのいちばん下の「LINEで共有」で、大会名・日付・締切とリンクを送れます。</li><li>「リンクをコピー」はLINE以外に貼るときに使います。</li></ul>'],
+    ['大会を登録する・直す', '<ul><li>大会一覧の「＋ 大会を登録」から、誰でも登録できます。</li><li>同じ日の大会があると黄色い枠で知らせます。同じ大会ならそちらを開き、別の大会ならそのまま登録してください。</li><li>登録した人は、大会ページの下の「大会の管理」で内容を直したり、状態を変えたりできます。</li><li>状態：<b>締切</b>にすると回答やチームを変えられなくなります。<b>終了</b>で「終わった大会」に移ります。<b>取消</b>で一覧から消えます。</li></ul>'],
+    ['よくある質問', '<ul><li><b>ほかの人の変更がすぐ見えない</b>：1分ごと、またはページに戻ったときに最新になります。</li><li><b>「保存中…」「再送信中…」と出る</b>：電波が弱いときに出ます。少し待てば自動で保存されます。</li><li><b>締切後に変えたい</b>：管理者に連絡してください。</li></ul>']
+  ];
+  function showHelp() {
+    $('modal').innerHTML = '<div class="modal" id="hp"><div class="card help"><div class="row" style="justify-content:space-between"><h3 class="r" style="margin:0">使い方</h3><button class="sm ghost" id="hpc">閉じる</button></div>' +
+      HELP.map(function (h) { return '<h4>' + h[0] + '</h4>' + h[1]; }).join('') +
+      '<div class="row" style="margin-top:14px"><button class="pri" id="hpc2">閉じる</button></div></div></div>';
+    var close = function () { $('modal').innerHTML = ''; if (!S.me) pickName(); };
+    $('hpc').onclick = close; $('hpc2').onclick = close;
+    $('hp').onclick = function (e) { if (e.target.id === 'hp') close(); };
+  }
+  $('helpBtn').onclick = showHelp;
   $('meBtn').onclick = pickName;
   $('home').onclick = goList;
 
