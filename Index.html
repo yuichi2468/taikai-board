@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>大会ボード</title>
+<meta name="claude:search" content="モルックサークルの大会ごとに、誰が出るか、どのチームが確定したか、誰がチームを探しているかを一画面で見せる大会ボードの試作です。名前を選んで参加意思を答え、チームを作ってメンバーを足し、人数がそろったら確定します。芝生の緑と木のピンの色を使った、スマホ向けのチーム編成ボードです。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--grass:#1f6b3a;--grass2:#2f8a4e;--red:#d4372c;--yes:#2f8a4e;--maybe:#d9a03a;--bg:#f7f3ec;--card:#ffffff;--ink:#1d2a22;--sub:#5d6b61;--line:#e4ddd0;--wood:#e2b977;--woodbg:#f6e6c8;--no:#9aa39c;--none:#d9d3c7;--warnbg:#fff1e0}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
+h1,h2,h3,.r{font-family:"M PLUS Rounded 1c","Zen Kaku Gothic New",sans-serif}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 16px;background:var(--woodbg);color:var(--ink);font-weight:700}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--wood);outline-offset:2px}
+button.pri{background:var(--grass);color:#fff}
+button.ghost{background:transparent;border:1.5px solid var(--line)}
+button.sm{min-height:36px;padding:0 12px;font-size:14px}
+button:disabled{opacity:.5;cursor:default}
+input,select{min-height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);padding:0 12px;width:100%}
+label{display:block;font-size:14px;color:var(--sub);margin:10px 0 4px}
+a{color:var(--grass2)}
+.top{background:var(--grass);color:#fff;padding:12px max(16px,4vw);display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
+.top h1{font-size:20px;margin:0;flex:1;line-height:1.2;cursor:pointer}
+.top h1 small{font-size:13px;font-weight:500;opacity:.8;margin-left:6px}
+.sv{font-size:13px;opacity:.85;white-space:nowrap}
+.me{background:rgba(255,255,255,.16);color:#fff;border-radius:999px;min-height:40px}
+main{max-width:880px;margin:0 auto;padding:16px max(16px,4vw) 64px}
+.demo{background:var(--woodbg);border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.demo span{flex:1;min-width:200px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
+.tlist .card{display:block;width:100%;text-align:left;font-weight:400;min-height:0;padding:16px}
+.tlist .card:hover{border-color:var(--wood)}
+.tname{font-family:"M PLUS Rounded 1c",sans-serif;font-weight:800;font-size:18px;line-height:1.35;margin:0 0 4px}
+.meta{color:var(--sub);font-size:14px;display:flex;flex-wrap:wrap;gap:4px 14px}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700;background:var(--woodbg);white-space:nowrap}
+.chip.yes{background:var(--yes);color:#fff}.chip.maybe{background:var(--maybe);color:#231a05}.chip.no{background:var(--no);color:#fff}.chip.none{background:var(--none)}
+.chip.done{background:var(--grass);color:#fff}.chip.open{background:var(--wood);color:#2b1d07}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hero{background:var(--grass);color:#fff;margin:0 calc(50% - 50vw) 16px;padding:18px max(16px,4vw,calc(50vw - 440px + 4vw)) 20px}
+#app>.hero:first-child{margin-top:-16px}
+.hero h2{font-size:clamp(22px,5vw,32px);line-height:1.15;margin:4px 0 8px}
+.hero .meta{color:rgba(255,255,255,.85)}
+.back{background:rgba(255,255,255,.16);color:#fff;min-height:36px;font-size:14px}
+.bar{display:flex;height:34px;border-radius:10px;overflow:hidden;margin:16px 0 8px;background:rgba(255,255,255,.15)}
+.bar div{display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}
+.legend b{font-size:20px;font-family:"M PLUS Rounded 1c",sans-serif;margin-right:2px}
+.answer h3,.sec h3{font-size:17px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.seg button{background:var(--bg);border:2px solid var(--line)}
+.seg button.on[data-v="出る"]{background:var(--yes);border-color:var(--yes);color:#fff}
+.seg button.on[data-v="検討中"]{background:var(--maybe);border-color:var(--maybe);color:#231a05}
+.seg button.on[data-v="出ない"]{background:var(--no);border-color:var(--no);color:#fff}
+.warn{background:var(--warnbg);border-left:4px solid var(--maybe);padding:8px 12px;border-radius:8px;font-size:14px;margin-top:10px}
+.sec{margin-top:22px}
+.sec h3 .n{background:var(--woodbg);border-radius:999px;padding:0 10px;font-size:14px}
+.teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.team{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;position:relative;overflow:hidden}
+.team.done{border:2px solid var(--grass)}
+.team.mine{box-shadow:0 0 0 3px var(--wood)}
+.team h4{margin:0 0 8px;font-size:17px;font-family:"M PLUS Rounded 1c",sans-serif;line-height:1.3;padding-right:70px}
+.team .st{position:absolute;top:12px;right:12px}
+.slots{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.slot{display:inline-flex;align-items:center;gap:4px;border-radius:10px;padding:4px 10px;background:var(--woodbg);font-size:15px}
+.slot.empty{background:transparent;border:1.5px dashed var(--line);color:var(--sub)}
+.slot button{min-height:24px;padding:0 6px;background:transparent;color:var(--sub);font-size:14px}
+.tools{border-top:1px dashed var(--line);margin-top:8px;padding-top:10px;display:grid;gap:8px}
+.people{display:flex;flex-wrap:wrap;gap:8px}
+.person{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 12px;font-size:15px}
+.person small{display:block;color:var(--sub);font-size:13px}
+.empty{color:var(--sub);font-size:14px}
+details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;max-width:90vw;z-index:20;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.toast.err{background:var(--red);color:#fff}
+.modal{position:fixed;inset:0;background:rgba(10,20,12,.55);display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;z-index:10;overflow:auto}
+.modal .card{width:100%;max-width:440px}
+.namelist{max-height:55vh;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:10px}
+.namelist button{background:var(--bg);border:1.5px solid var(--line)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
+.loading{opacity:.55;pointer-events:none}
+.share{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.line{background:#06c755;color:#fff}
+@media(prefers-reduced-motion:no-preference){.toast{animation:up .2s ease-out}@keyframes up{from{transform:translate(-50%,10px);opacity:0}}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 id="home" class="r" title="大会一覧へ">大会ボード<small>試作版</small></h1>
+  <span id="sv" class="sv" aria-live="polite"></span>
+  <button id="meBtn" class="me">名前を選ぶ</button>
+</header>
+<main id="app"><p class="empty">読み込み中…</p></main>
+<div id="modal"></div>
+<div id="toast"></div>
+
+<script>
+var BOOT = <?!= bootJson ?>;
+</script>
+<?!= HtmlService.createHtmlOutputFromFile('LogicJs').getContent() ?>
+<script>
+{
+  var S = { users: [], tournaments: [], me: null, view: 'list', tid: '', board: null, showForm: false };
+  var KEY = 'taikaiBoard.userId';
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var IS_GAS = typeof google !== 'undefined' && google.script && google.script.run;
+
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
+
+  // ───── データの持ち方 ─────
+  // 全データを最初に1回だけ受け取り、画面の切り替えや操作は手元で計算して即座に表示する。
+  // 保存は裏で1件ずつ送り、サーバーの返事（最新の全データ）で手元を上書きする。
+  var SNAP = BOOT.snapshot || null;  // サーバーで確定しているデータ
+  var pending = [];                  // まだ保存が終わっていない操作
+  var sending = false;
+
+  function rpc(name, args) {
+    return new Promise(function (resolve) {
+      var fail = function (e) { resolve({ ok: false, network: true, error: '通信に失敗しました（' + (e && e.message || e) + '）' }); };
+      if (IS_GAS) google.script.run.withSuccessHandler(resolve).withFailureHandler(fail).api(name, args, { snap: true });
+      else if (window.DEMO_API) setTimeout(function () { resolve(window.DEMO_API(name, args, { snap: true })); }, 400);
+      else fail('サーバーにつながっていません');
+    });
+  }
+
+  function newClientId(prefix) {
+    return prefix + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[^A-Z0-9]/g, '0');
+  }
+
+  // 手元のデータ = サーバーのデータ ＋ 保存待ちの操作
+  function localDb() {
+    var db = new MemoryDb(JSON.parse(JSON.stringify(SNAP)));
+    pending.forEach(function (op) { demoApi(db, op.name, op.args); });
+    return db;
+  }
+
+  function recompute() {
+    if (!SNAP) return;
+    var db = localDb();
+    var bs = apiBootstrap(db, S.me ? S.me.id : (store(KEY) || ''));
+    S.users = bs.users; S.tournaments = bs.tournaments; S.me = bs.me;
+    if (S.view === 'board') {
+      try { S.board = apiBoard(db, S.tid, S.me ? S.me.id : ''); }
+      catch (e) { S.view = 'list'; S.tid = ''; S.board = null; }
+    }
+  }
+
+  function typing() {
+    var a = document.activeElement;
+    return S.showForm || $('modal').innerHTML !== '' || (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.value !== '');
+  }
+  function refresh(soft) { recompute(); if (!(soft && typing())) render(); }
+
+  function toast(msg, err) {
+    var t = $('toast');
+    t.innerHTML = '<div class="toast' + (err ? ' err' : '') + '">' + esc(msg) + '</div>';
+    clearTimeout(toast.h); toast.h = setTimeout(function () { t.innerHTML = ''; }, err ? 5000 : 2600);
+  }
+
+  function saving(state) {
+    $('sv').textContent = state === 'err' ? '再送信中…' : state ? '保存中…' : '';
+  }
+
+  // 操作：まず手元のルールで確かめ、通れば即座に画面へ反映。保存は裏で行う
+  function act(name, args, okMsg) {
+    if (!SNAP) return { ok: false };
+    var trial = demoApi(localDb(), name, args);
+    if (!trial.ok) { toast(trial.error, true); return trial; }
+    pending.push({ name: name, args: args, tries: 0 });
+    refresh();
+    var w = trial.data && trial.data.warning;
+    if (w) toast('記録しました。注意：' + w, true); else if (okMsg) toast(okMsg);
+    flush();
+    return trial;
+  }
+  function answer(intent, comment, okMsg) { return act('saveEntry', [S.me.id, S.tid, intent, comment], okMsg); }
+
+  function flush() {
+    if (sending || !pending.length) return;
+    sending = true; saving(true);
+    var op = pending[0];
+    rpc(op.name, op.args).then(function (res) {
+      sending = false;
+      if (res.network && ++op.tries < 4) { saving('err'); setTimeout(flush, 3000); return; }
+      pending.shift();
+      if (res.snapshot) SNAP = res.snapshot;
+      if (!res.ok) toast('保存できませんでした：' + res.error, true);
+      if (pending.length) { refresh(true); flush(); } else { saving(false); refresh(true); }
+    });
+  }
+
+  // ほかの人の変更を取り込む（1分ごと・画面に戻ったとき）
+  function sync() {
+    if (sending || pending.length || !SNAP) return;
+    rpc('snapshot', []).then(function (res) {
+      if (res.ok && !sending && !pending.length) { SNAP = res.data; refresh(true); }
+    });
+  }
+  setInterval(sync, 60000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') sync(); });
+
+  function loadAll() {
+    if (SNAP) { refresh(); return; }
+    $('app').innerHTML = '<p class="empty">読み込み中…</p>';
+    rpc('snapshot', []).then(function (res) {
+      if (!res.ok) { $('app').innerHTML = '<div class="card">' + esc(res.error) + '</div>'; return; }
+      SNAP = res.data; refresh();
+    });
+  }
+
+  function openBoard(tid, replace) {
+    S.tid = tid; S.view = 'board';
+    if (!IS_GAS && !replace) { try { history.pushState(null, '', '#' + tid); } catch (e) {} }
+    refresh(); window.scrollTo(0, 0);
+  }
+
+  function goList() {
+    S.view = 'list'; S.tid = ''; S.board = null;
+    if (!IS_GAS) { try { history.pushState(null, '', location.pathname + location.search); } catch (e) {} }
+    refresh(); window.scrollTo(0, 0);
+  }
+
+  // ───── 名前選択 ─────
+  function pickName() {
+    var html = '<div class="modal" id="nm"><div class="card"><h3 class="r" style="margin:0">あなたの名前を選んでください</h3>' +
+      '<p class="empty" style="margin:4px 0 8px">パスワードはありません。操作はすべて記録されます。</p>' +
+      '<input id="nmq" placeholder="名前で絞り込む" autocomplete="off">' +
+      '<div class="namelist" id="nml"></div>' +
+      (S.me ? '<div class="row" style="margin-top:12px"><button class="ghost" id="nmc">閉じる</button></div>' : '') + '</div></div>';
+    $('modal').innerHTML = html;
+    var draw = function () {
+      var q = $('nmq').value.trim();
+      $('nml').innerHTML = S.users.filter(function (u) { return !q || u.name.indexOf(q) >= 0; })
+        .map(function (u) { return '<button data-u="' + esc(u.id) + '">' + esc(u.name) + '</button>'; }).join('') || '<p class="empty">見つかりません</p>';
+    };
+    draw();
+    $('nmq').addEventListener('input', draw);
+    $('nml').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-u]'); if (!b) return;
+      store(KEY, b.dataset.u);
+      S.me = S.users.filter(function (u) { return u.id === b.dataset.u; })[0];
+      $('modal').innerHTML = '';
+      if (S.view === 'board') openBoard(S.tid, true); else goList();
+    });
+    if ($('nmc')) $('nmc').onclick = function () { $('modal').innerHTML = ''; };
+  }
+
+  // ───── 描画 ─────
+  function render() {
+    $('meBtn').textContent = S.me ? S.me.name + (S.me.isAdmin ? '（管理者）' : '') + ' ▾' : '名前を選ぶ';
+    var demo = window.DEMO_API ? '<div class="demo"><span>デモ版です。サンプルのメンバーと大会が入っています。変更はこのブラウザにだけ保存されます。</span><button class="sm ghost" id="demoReset">最初の状態に戻す</button></div>' : '';
+    $('app').innerHTML = demo + (S.view === 'board' && S.board ? boardHtml(S.board) : listHtml());
+    if (!S.me && !$('nm')) pickName();
+  }
+
+  function fmtDate(d) {
+    if (!d) return '';
+    var m = String(d).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return d;
+    var w = '日月火水木金土'[new Date(+m[1], +m[2] - 1, +m[3]).getDay()];
+    return (+m[2]) + '/' + (+m[3]) + '（' + w + '）';
+  }
+  function fmtLabel(f, b) { return f === '個人' ? '個人戦' : f === 'ペア' ? 'ペア戦' : 'チーム戦' + (b ? ' ' + (b.min === b.max ? b.min : b.min + '〜' + b.max) + '人' : ''); }
+  function intentChip(i) { return i ? '<span class="chip ' + ({ '出る': 'yes', '検討中': 'maybe', '出ない': 'no' })[i] + '">' + esc(i) + '</span>' : '<span class="chip none">未回答</span>'; }
+
+  function listHtml() {
+    var up = S.tournaments.filter(function (t) { return t.status !== '終了'; });
+    var past = S.tournaments.filter(function (t) { return t.status === '終了'; });
+    var card = function (t) {
+      return '<button class="card" data-open="' + esc(t.id) + '">' +
+        '<div class="row" style="justify-content:space-between;margin-bottom:4px"><span class="meta">' + esc(fmtDate(t.date)) + ' · ' + esc(fmtLabel(t.format)) + (t.status !== '受付中' ? ' · ' + esc(t.status) : '') + '</span>' + (S.me ? intentChip(t.myIntent) : '') + '</div>' +
+        '<p class="tname">' + esc(t.name) + '</p>' +
+        '<div class="meta"><span>出る ' + t.yes + '人</span><span>未回答 ' + t.unanswered + '人</span>' +
+        (t.answerDeadline ? '<span>回答締切 ' + esc(fmtDate(t.answerDeadline)) + '</span>' : '') +
+        (t.myTeam ? '<span>所属：' + esc(t.myTeam.name) + '（' + esc(t.myTeam.status) + '）</span>' : '') + '</div></button>';
+    };
+    var admin = S.me && S.me.isAdmin ? (S.showForm ? formHtml() : '<button class="pri" id="newT" style="margin-bottom:14px">＋ 大会を登録</button>') : '';
+    return admin + '<div class="tlist">' + (up.map(card).join('') || '<p class="empty">開催予定の大会はまだありません。</p>') + '</div>' +
+      (past.length ? '<details class="sec"><summary>終わった大会（' + past.length + '）</summary><div class="tlist" style="margin-top:8px">' + past.map(card).join('') + '</div></details>' : '');
+  }
+
+  function formHtml() {
+    return '<form class="card" id="tf"><h3 class="r" style="margin:0 0 4px">大会を登録</h3>' +
+      '<label for="f_name">大会名</label><input id="f_name" required maxlength="60">' +
+      '<div class="grid2"><div><label for="f_date">開催日</label><input id="f_date" type="date" required></div>' +
+      '<div><label for="f_format">形式</label><select id="f_format"><option>チーム</option><option>ペア</option><option>個人</option></select></div></div>' +
+      '<div class="grid2" id="f_minmax"><div><label for="f_min">最小人数</label><select id="f_min">' + [1, 2, 3, 4, 5].map(function (n) { return '<option' + (n === 3 ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div>' +
+      '<div><label for="f_max">最大人数</label><select id="f_max">' + [1, 2, 3, 4, 5].map(function (n) { return '<option' + (n === 4 ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="grid2"><div><label for="f_org">主催</label><input id="f_org"></div><div><label for="f_venue">会場</label><input id="f_venue"></div></div>' +
+      '<div class="grid2"><div><label for="f_ad">回答締切</label><input id="f_ad" type="date"></div><div><label for="f_td">チーム確定締切</label><input id="f_td" type="date"></div></div>' +
+      '<div class="row" style="margin-top:14px"><button class="pri" type="submit">登録する</button><button class="ghost" type="button" id="tfCancel">やめる</button></div></form>';
+  }
+
+  function boardHtml(b) {
+    var t = b.tournament, me = b.me, c = b.counts;
+    var total = c.yes + c.maybe + c.no + c.unanswered || 1;
+    var seg = function (n, color, ink, label) { return n ? '<div style="width:' + (n / total * 100) + '%;background:' + color + ';color:' + ink + '" title="' + label + ' ' + n + '人">' + (n / total > .08 ? n : '') + '</div>' : ''; };
+    var isSolo = t.format === '個人', locked = t.status !== '受付中' && !(me && me.isAdmin);
+    var myTeam = me && me.teamId ? b.teams.filter(function (x) { return x.id === me.teamId; })[0] : null;
+
+    var h = '<section class="hero"><button class="back" id="back">← 大会一覧</button>' +
+      '<h2>' + esc(t.name) + '</h2>' +
+      '<div class="meta"><span>' + esc(fmtDate(t.date)) + '</span><span>' + esc(fmtLabel(t.format, t)) + '</span>' +
+      (t.venue ? '<span>' + esc(t.venue) + '</span>' : '') + (t.organizer ? '<span>主催 ' + esc(t.organizer) + '</span>' : '') +
+      (t.answerDeadline ? '<span>回答締切 ' + esc(fmtDate(t.answerDeadline)) + '</span>' : '') +
+      (t.teamDeadline && !isSolo ? '<span>チーム確定締切 ' + esc(fmtDate(t.teamDeadline)) + '</span>' : '') +
+      (t.status !== '受付中' ? '<span class="chip">' + esc(t.status) + '</span>' : '') + '</div>' +
+      '<div class="legend"><span><b>' + c.yes + '</b>出る</span><span><b>' + c.maybe + '</b>検討中</span><span><b>' + c.no + '</b>出ない</span><span><b>' + c.unanswered + '</b>未回答</span>' +
+      (isSolo ? '' : '<span>· 確定 <b>' + c.confirmedTeams + '</b>チーム</span><span>探し中 <b>' + c.seeking + '</b>人</span>') + '</div></section>';
+
+    if (me) {
+      h += '<section class="card answer"><h3>あなたの回答 ' + intentChip(me.intent) + (myTeam ? '<span class="chip ' + (myTeam.status === '確定' ? 'done' : 'open') + '">' + esc(myTeam.label) + '</span>' : '') + '</h3>' +
+        '<div class="seg">' + ['出る', '検討中', '出ない'].map(function (v) { return '<button data-intent="' + v + '" data-v="' + v + '" class="' + (me.intent === v ? 'on' : '') + '"' + (locked ? ' disabled' : '') + '>' + v + '</button>'; }).join('') + '</div>' +
+        '<label for="cmt">ひとこと（任意）</label><div class="row"><input id="cmt" maxlength="100" value="' + esc(me.comment) + '" placeholder="例：午前だけ参加できます"' + (locked ? ' disabled' : '') + ' style="flex:1"><button class="sm" id="cmtSave"' + (locked || !me.intent ? ' disabled' : '') + '>保存</button></div>' +
+        (me.warning ? '<div class="warn">' + esc(me.warning) + '</div>' : '') +
+        (!isSolo && !myTeam && !locked ? '<div class="tools"><div class="row"><input id="newTeam" maxlength="30" placeholder="' + (t.format === 'ペア' ? 'ペア名' : 'チーム名') + '（あとで決めてもOK）" style="flex:1"><button class="pri" id="mkTeam">' + (t.format === 'ペア' ? 'ペアを作る' : 'チームを作る') + '</button></div><span class="empty">「出る」でチームがない人は、下の「チーム探し中」に表示されます。</span></div>' : '') +
+        '</section>';
+    }
+
+    var done = b.teams.filter(function (x) { return x.status === '確定'; });
+    var open = b.teams.filter(function (x) { return x.status !== '確定'; });
+    var g = b.groups;
+    var unit = t.format === 'ペア' ? 'ペア' : 'チーム';
+
+    if (isSolo) {
+      h += sec('出場確定', done.length, done.length ? '<div class="people">' + done.map(function (x) { return '<span class="person">' + esc(x.members[0] ? x.members[0].name : x.name) + '</span>'; }).join('') + '</div>' : '<p class="empty">まだいません。</p>');
+    } else {
+      h += sec('確定' + unit, done.length, done.length ? '<div class="teams">' + done.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">まだありません。</p>');
+      h += sec('募集中の' + unit, open.length, open.length ? '<div class="teams">' + open.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">ありません。</p>');
+      h += sec(unit + '探し中', g.seeking.length, people(g.seeking, '「出る」と答えてチームがない人はここに出ます。'));
+    }
+    h += sec('検討中', g.maybe.length, people(g.maybe, 'いません。'));
+    h += sec('未回答', g.unanswered.length, people(g.unanswered, '全員回答済みです。'));
+    h += '<details class="sec"><summary>出ない（' + g.no.length + '人）</summary><div style="margin-top:8px">' + people(g.no, 'いません。') + '</div></details>';
+
+    h += '<div class="share"><button class="line" id="shareLine">LINEで共有</button><button class="ghost" id="copyLink">リンクをコピー</button></div>';
+    if (me && me.isAdmin) {
+      h += '<div class="card sec"><h3 class="r" style="margin:0 0 8px;font-size:16px">管理者メニュー</h3><label for="tstat">大会の状態</label><div class="row"><select id="tstat" style="flex:1;max-width:220px">' +
+        ['受付中', '締切', '終了'].map(function (s) { return '<option' + (s === t.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select><button class="sm" id="tstatSave">変更</button></div>' +
+        '<p class="empty" style="margin:8px 0 0">「締切」「終了」にすると、管理者以外は回答やチームを変更できなくなります。管理者はどのチームでも編集できます。</p></div>';
+    }
+    return h;
+  }
+
+  function sec(title, n, body) { return '<section class="sec"><h3>' + esc(title) + ' <span class="n">' + n + '</span></h3>' + body + '</section>'; }
+  function people(list, emptyMsg) {
+    return list.length ? '<div class="people">' + list.map(function (p) { return '<span class="person">' + esc(p.name) + (p.comment ? '<small>' + esc(p.comment) + '</small>' : '') + '</span>'; }).join('') + '</div>' : '<p class="empty">' + esc(emptyMsg) + '</p>';
+  }
+
+  function teamHtml(x, b) {
+    var t = b.tournament, me = b.me;
+    var isMember = me && x.members.some(function (m) { return m.id === me.id; });
+    var canEdit = me && (isMember || me.isAdmin) && (t.status === '受付中' || me.isAdmin);
+    var isMine = me && me.teamId === x.id;
+    var confirmed = x.status === '確定';
+    var slots = x.members.map(function (m) {
+      var removable = !confirmed && canEdit;
+      return '<span class="slot">' + esc(m.name) +
+        (removable ? '<button data-rm="' + esc(m.id) + '" data-team="' + esc(x.id) + '" aria-label="' + esc(m.name) + 'を外す">×</button>' : '') + '</span>';
+    }).join('');
+    for (var i = 0; i < x.room; i++) slots += '<span class="slot empty">' + (i < x.need ? 'あと1人' : '空き') + '</span>';
+    var st = confirmed ? '<span class="chip done st">確定</span>' : '<span class="chip open st">' + (x.need ? 'あと' + x.need + '人' : '確定できます') + '</span>';
+    var tools = '';
+    if (canEdit) {
+      var cands = b.groups.seeking.concat(b.groups.maybe, b.groups.unanswered);
+      if (!confirmed) {
+        tools += (x.room ? '<div class="row"><select data-addsel="' + esc(x.id) + '" style="flex:1" aria-label="追加するメンバー"><option value="">メンバーを追加…</option>' +
+          optGroup('チーム探し中', b.groups.seeking) + optGroup('検討中', b.groups.maybe) + optGroup('未回答', b.groups.unanswered) +
+          '</select><button class="sm" data-add="' + esc(x.id) + '"' + (cands.length ? '' : ' disabled') + '>追加</button></div>' : '') +
+          '<div class="row"><button class="sm pri" data-confirm="' + esc(x.id) + '"' + (x.need ? ' disabled' : '') + '>この' + (t.format === 'ペア' ? 'ペア' : 'チーム') + 'で確定</button>' +
+          '<button class="sm ghost" data-rename="' + esc(x.id) + '">' + (x.name ? '名前を変える' : 'チーム名を決める') + '</button>' + (isMember ? '<button class="sm ghost" data-rm="' + esc(me.id) + '" data-team="' + esc(x.id) + '">抜ける</button>' : '') + '</div>';
+      } else {
+        tools += '<div class="row">' + (x.name ? '' : '<button class="sm pri" data-rename="' + esc(x.id) + '">チーム名を決める</button>') + '<button class="sm ghost" data-unconfirm="' + esc(x.id) + '">確定を解除</button>' + (x.name ? '<button class="sm ghost" data-rename="' + esc(x.id) + '">名前を変える</button>' : '') + '</div>';
+      }
+    } else if (isMine && !confirmed && t.status === '受付中') {
+      tools += '<div class="row"><button class="sm ghost" data-rm="' + esc(me.id) + '" data-team="' + esc(x.id) + '">このチームを抜ける</button></div>';
+    }
+    return '<article class="team' + (confirmed ? ' done' : '') + (isMine ? ' mine' : '') + '">' + st + '<h4>' + esc(x.label) + (x.name ? '' : ' <small class="empty">名前未定</small>') + '</h4><div class="slots">' + slots + '</div>' +
+      '<div class="meta"><span>' + x.count + '/' + t.max + '人</span></div>' + (tools ? '<div class="tools">' + tools + '</div>' : '') + '</article>';
+  }
+  function optGroup(label, list) { return list.length ? '<optgroup label="' + esc(label) + '">' + list.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('') + '</optgroup>' : ''; }
+
+  function boardUrl() {
+    if (IS_GAS) return BOOT.appUrl + (BOOT.appUrl.indexOf('?') >= 0 ? '&' : '?') + 't=' + encodeURIComponent(S.tid);
+    return location.href.split('#')[0] + '#' + S.tid;
+  }
+  function shareText() {
+    var t = S.board.tournament;
+    return '【' + t.name + '】' + fmtDate(t.date) + '\n参加するかどうか、大会ボードで回答をお願いします' + (t.answerDeadline ? '（締切 ' + fmtDate(t.answerDeadline) + '）' : '') + '\n' + boardUrl();
+  }
+  function copy(text, msg) {
+    var ok = function () { toast(msg); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, function () { fallbackCopy(text) ? ok() : toast('コピーできませんでした。', true); });
+    else fallbackCopy(text) ? ok() : toast('コピーできませんでした。', true);
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    var r = false; try { r = document.execCommand('copy'); } catch (e) {} ta.remove(); return r;
+  }
+
+  function askText(title, value) {
+    return new Promise(function (resolve) {
+      $('modal').innerHTML = '<div class="modal"><form class="card" id="askf"><h3 class="r" style="margin:0 0 8px">' + esc(title) + '</h3><input id="askv" maxlength="30" value="' + esc(value) + '">' +
+        '<div class="row" style="margin-top:12px"><button class="pri" type="submit">決定</button><button class="ghost" type="button" id="askc">やめる</button></div></form></div>';
+      $('askv').focus();
+      $('askf').onsubmit = function (e) { e.preventDefault(); var v = $('askv').value; $('modal').innerHTML = ''; resolve(v); };
+      $('askc').onclick = function () { $('modal').innerHTML = ''; resolve(null); };
+    });
+  }
+
+  function confirmBox(msg) {
+    return new Promise(function (resolve) {
+      $('modal').innerHTML = '<div class="modal"><div class="card"><p style="margin:0 0 12px">' + esc(msg) + '</p><div class="row"><button class="pri" id="cfy">はい</button><button class="ghost" id="cfn">やめる</button></div></div></div>';
+      $('cfy').onclick = function () { $('modal').innerHTML = ''; resolve(true); };
+      $('cfn').onclick = function () { $('modal').innerHTML = ''; resolve(false); };
+    });
+  }
+
+  // ───── 操作 ─────
+  $('meBtn').onclick = pickName;
+  $('home').onclick = goList;
+
+  $('app').addEventListener('click', function (e) {
+    var el = e.target.closest('button'); if (!el || el.disabled) return;
+    var d = el.dataset, b = S.board;
+    if (d.open) return openBoard(d.open);
+    if (el.id === 'back') return goList();
+    if (el.id === 'demoReset') { window.DEMO_RESET(); SNAP = null; pending = []; S.view = 'list'; S.tid = ''; return loadAll(); }
+    if (el.id === 'newT') { S.showForm = true; return render(); }
+    if (el.id === 'tfCancel') { S.showForm = false; return render(); }
+    if (d.intent) {
+      if (d.intent === b.me.intent) return;
+      return answer(d.intent, $('cmt').value, '「' + d.intent + '」で回答しました');
+    }
+    if (el.id === 'cmtSave') return answer(b.me.intent, $('cmt').value, 'ひとことを保存しました');
+    if (el.id === 'mkTeam') {
+      var nm = $('newTeam').value.trim();
+      return act('createTeam', [S.me.id, S.tid, nm, newClientId('TM')], (nm ? '「' + nm + '」を作りました。' : 'チームを作りました。') + 'メンバーを追加しましょう');
+    }
+    if (d.add) {
+      var sel = document.querySelector('[data-addsel="' + d.add + '"]');
+      if (!sel.value) return toast('追加する人を選んでください。', true);
+      return act('addMember', [S.me.id, d.add, sel.value], sel.options[sel.selectedIndex].text + 'さんを追加しました');
+    }
+    if (d.rm) {
+      var self = d.rm === S.me.id;
+      return confirmBox(self ? 'このチームを抜けますか？' : 'このメンバーをチームから外しますか？').then(function (y) {
+        if (y) act('removeMember', [S.me.id, d.team, d.rm], self ? 'チームを抜けました' : '外しました');
+      });
+    }
+    if (d.confirm) return confirmBox('このメンバーで確定しますか？確定後にメンバーを変えるには、確定を解除します。').then(function (y) { if (y) act('setTeamConfirmed', [S.me.id, d.confirm, true], '確定しました'); });
+    if (d.unconfirm) return act('setTeamConfirmed', [S.me.id, d.unconfirm, false], '確定を解除しました');
+    if (d.rename) {
+      var cur = b.teams.filter(function (x) { return x.id === d.rename; })[0];
+      return askText('新しいチーム名', cur ? cur.name : '').then(function (v) { if (v !== null && v.trim()) act('renameTeam', [S.me.id, d.rename, v], '名前を変えました'); });
+    }
+    if (el.id === 'shareLine') {
+      var url = 'https://line.me/R/share?text=' + encodeURIComponent(shareText());
+      var a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+      return;
+    }
+    if (el.id === 'copyLink') return copy(shareText(), '案内文とリンクをコピーしました');
+    if (el.id === 'tstatSave') return act('setTournamentStatus', [S.me.id, S.tid, $('tstat').value], '大会の状態を変えました');
+  });
+
+  $('app').addEventListener('change', function (e) {
+    if (e.target.id === 'f_format') {
+      var f = e.target.value; $('f_minmax').style.display = f === 'チーム' ? '' : 'none';
+    }
+  });
+
+  $('app').addEventListener('submit', function (e) {
+    if (e.target.id !== 'tf') return;
+    e.preventDefault();
+    var data = { name: $('f_name').value, date: $('f_date').value, format: $('f_format').value, min: $('f_min').value, max: $('f_max').value,
+      organizer: $('f_org').value, venue: $('f_venue').value, answerDeadline: $('f_ad').value, teamDeadline: $('f_td').value };
+    data.id = newClientId('T');
+    var r = act('createTournament', [S.me.id, data], '大会を登録しました');
+    if (r && r.ok) { S.showForm = false; openBoard(r.data.tournamentId); }
+  });
+
+  window.addEventListener('popstate', function () {
+    if (IS_GAS) return;
+    var h = location.hash.slice(1);
+    if (h && h !== S.tid) openBoard(h, true); else if (!h && S.view === 'board') goList();
+  });
+
+  S.tid = BOOT.tid || (!IS_GAS ? location.hash.slice(1) : '');
+  loadAll();
+}
+</script>
+</body>
+</html>

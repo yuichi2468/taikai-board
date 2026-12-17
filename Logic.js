@@ -1,0 +1,489 @@
+/**
+ * 大会ボード 試作版：処理ロジック
+ * スプレッドシートに依存しない部分です。データの読み書きは db（Code.gs の SheetDb など）経由で行います。
+ * db に必要なもの: all(table), insert(table, obj), update(table, id, patch), now(), newId(prefix)
+ */
+
+var INTENT = { YES: '出る', MAYBE: '検討中', NO: '出ない' };
+var FORMAT = { SOLO: '個人', PAIR: 'ペア', TEAM: 'チーム' };
+var T_STATUS = { OPEN: '受付中', CLOSED: '締切', DONE: '終了' };
+var TEAM_STATUS = { OPEN: '募集中', DONE: '確定', CANCEL: '取消' };
+var M_STATUS = { JOINED: '参加', LEFT: '離脱' };
+var ROLE = { MEMBER: 'メンバー', ADMIN: '管理者' };
+
+/** シート構成。key はプログラム内の名前、label はシートの見出し */
+var SCHEMA = {
+  users: [
+    ['id', 'ID'], ['name', '名前'], ['role', '権限'], ['active', '有効']
+  ],
+  tournaments: [
+    ['id', 'ID'], ['name', '大会名'], ['date', '開催日'], ['organizer', '主催'], ['venue', '会場'],
+    ['format', '形式'], ['min', '最小人数'], ['max', '最大人数'],
+    ['answerDeadline', '回答締切'], ['teamDeadline', 'チーム確定締切'], ['status', '状態'], ['createdAt', '作成日時']
+  ],
+  entries: [
+    ['id', 'ID'], ['tournamentId', '大会ID'], ['userId', 'メンバーID'], ['userName', '名前（表示用）'],
+    ['intent', '意思'], ['comment', 'ひとこと'], ['updatedAt', '更新日時']
+  ],
+  teams: [
+    ['id', 'ID'], ['tournamentId', '大会ID'], ['name', 'チーム名'], ['leaderId', 'リーダーID'],
+    ['status', '状態'], ['createdAt', '作成日時'], ['confirmedAt', '確定日時']
+  ],
+  team_members: [
+    ['id', 'ID'], ['teamId', 'チームID'], ['tournamentId', '大会ID'], ['userId', 'メンバーID'],
+    ['userName', '名前（表示用）'], ['status', '状態'], ['createdAt', '日時']
+  ],
+  log: [
+    ['id', 'ID'], ['at', '日時'], ['userId', '操作した人ID'], ['userName', '操作した人'], ['action', '操作'], ['detail', '内容']
+  ]
+};
+
+var SHEET_NAMES = {
+  users: 'メンバー', tournaments: '大会', entries: '参加意思', teams: 'チーム', team_members: '所属', log: '操作記録'
+};
+
+/** 画面側が作ったIDを使う（保存前から同じIDで操作を続けられるように）。使えなければ新しく作る */
+function pickId_(db, table, wanted, prefix) {
+  if (wanted && /^[A-Z]{1,2}[A-Z0-9]{6,24}$/.test(String(wanted)) && !findById_(db, table, wanted)) return String(wanted);
+  return db.newId(prefix);
+}
+
+/** 画面に渡す全データ（操作記録は除く） */
+function apiSnapshot(db) {
+  var out = {};
+  ['users', 'tournaments', 'entries', 'teams', 'team_members'].forEach(function (t) {
+    out[t] = db.all(t).map(function (r) { var o = {}; for (var k in r) o[k] = r[k]; return o; });
+  });
+  return out;
+}
+
+function AppError(message) { this.message = message; this.isAppError = true; }
+
+function fail_(msg) { throw new AppError(msg); }
+
+function isTrue_(v) { return v === true || v === 'TRUE' || v === 'true' || v === 1 || v === '1'; }
+
+function findById_(db, table, id) {
+  var rows = db.all(table);
+  for (var i = 0; i < rows.length; i++) if (String(rows[i].id) === String(id)) return rows[i];
+  return null;
+}
+
+function activeUsers_(db) {
+  return db.all('users').filter(function (u) { return u.id && isTrue_(u.active); });
+}
+
+function requireUser_(db, userId) {
+  var u = findById_(db, 'users', userId);
+  if (!u || !isTrue_(u.active)) fail_('メンバーが見つかりません。名前を選び直してください。');
+  return u;
+}
+
+function isAdmin_(user) { return user && user.role === ROLE.ADMIN; }
+
+function requireTournament_(db, tid) {
+  var t = findById_(db, 'tournaments', tid);
+  if (!t) fail_('大会が見つかりません。');
+  t.min = Number(t.min) || 1;
+  t.max = Number(t.max) || t.min;
+  return t;
+}
+
+function requireOpen_(t, actor) {
+  if (t.status !== T_STATUS.OPEN && !isAdmin_(actor)) fail_('この大会は「' + t.status + '」のため変更できません。');
+}
+
+function log_(db, actor, action, detail) {
+  db.insert('log', { id: db.newId('L'), at: db.now(), userId: actor ? actor.id : '', userName: actor ? actor.name : '', action: action, detail: detail || '' });
+}
+
+function entryOf_(db, tid, uid) {
+  var rows = db.all('entries');
+  for (var i = 0; i < rows.length; i++) if (rows[i].tournamentId === tid && rows[i].userId === uid) return rows[i];
+  return null;
+}
+
+function joinedMembers_(db, teamId) {
+  return db.all('team_members').filter(function (m) { return m.teamId === teamId && m.status === M_STATUS.JOINED; });
+}
+
+/** 同じ開催日の大会で、そのメンバーが「参加」している所属行（あれば） */
+function joinedOnDate_(db, date, uid) {
+  var tByDate = {};
+  db.all('tournaments').forEach(function (t) { if (t.date === date) tByDate[t.id] = true; });
+  var teams = {};
+  db.all('teams').forEach(function (tm) { teams[tm.id] = tm; });
+  var rows = db.all('team_members');
+  for (var i = 0; i < rows.length; i++) {
+    var m = rows[i];
+    if (m.userId === uid && m.status === M_STATUS.JOINED && tByDate[m.tournamentId]) {
+      var team = teams[m.teamId];
+      if (team && team.status !== TEAM_STATUS.CANCEL) return m;
+    }
+  }
+  return null;
+}
+
+function joinedInTournament_(db, tid, uid) {
+  var teams = {};
+  db.all('teams').forEach(function (tm) { teams[tm.id] = tm; });
+  var rows = db.all('team_members');
+  for (var i = 0; i < rows.length; i++) {
+    var m = rows[i];
+    if (m.tournamentId === tid && m.userId === uid && m.status === M_STATUS.JOINED) {
+      var team = teams[m.teamId];
+      if (team && team.status !== TEAM_STATUS.CANCEL) return { member: m, team: team };
+    }
+  }
+  return null;
+}
+
+function upsertEntry_(db, t, user, intent, comment) {
+  var e = entryOf_(db, t.id, user.id);
+  var patch = { intent: intent, updatedAt: db.now(), userName: user.name };
+  if (comment !== undefined && comment !== null) patch.comment = String(comment).slice(0, 100);
+  if (e) {
+    db.update('entries', e.id, patch);
+  } else {
+    patch.id = db.newId('E');
+    patch.tournamentId = t.id;
+    patch.userId = user.id;
+    if (patch.comment === undefined) patch.comment = '';
+    db.insert('entries', patch);
+  }
+}
+
+/** 同じ開催日の別大会に「出る」と答えているか（警告用） */
+function sameDayWarning_(db, t, uid) {
+  var others = db.all('tournaments').filter(function (o) { return o.id !== t.id && o.date === t.date && o.status !== T_STATUS.DONE; });
+  var names = [];
+  others.forEach(function (o) {
+    var e = entryOf_(db, o.id, uid);
+    if (e && e.intent === INTENT.YES) names.push(o.name);
+  });
+  return names.length ? '同じ日（' + t.date + '）の「' + names.join('」「') + '」にも「出る」と回答しています。' : '';
+}
+
+// ───────────── 読み取り ─────────────
+
+function apiBootstrap(db, userId) {
+  var users = activeUsers_(db).map(function (u) { return { id: u.id, name: u.name, isAdmin: u.role === ROLE.ADMIN }; });
+  var me = userId ? findById_(db, 'users', userId) : null;
+  var entries = db.all('entries');
+  var activeCount = users.length;
+  var tournaments = db.all('tournaments').filter(function (t) { return t.id; }).map(function (t) {
+    var yes = 0, answered = 0, myIntent = '';
+    entries.forEach(function (e) {
+      if (e.tournamentId !== t.id) return;
+      answered++;
+      if (e.intent === INTENT.YES) yes++;
+      if (me && e.userId === me.id) myIntent = e.intent;
+    });
+    var myTeam = me ? joinedInTournament_(db, t.id, me.id) : null;
+    return {
+      id: t.id, name: t.name, date: t.date, venue: t.venue, organizer: t.organizer, format: t.format,
+      status: t.status, answerDeadline: t.answerDeadline, teamDeadline: t.teamDeadline,
+      yes: yes, unanswered: Math.max(0, activeCount - answered), myIntent: myIntent,
+      myTeam: myTeam ? { name: teamLabel_(db, myTeam.team), status: myTeam.team.status } : null
+    };
+  });
+  tournaments.sort(function (a, b) {
+    var da = a.status === T_STATUS.DONE ? 1 : 0, dbb = b.status === T_STATUS.DONE ? 1 : 0;
+    if (da !== dbb) return da - dbb;
+    return da ? (a.date < b.date ? 1 : -1) : (a.date < b.date ? -1 : 1);
+  });
+  return { users: users, tournaments: tournaments, me: me && isTrue_(me.active) ? { id: me.id, name: me.name, isAdmin: me.role === ROLE.ADMIN } : null };
+}
+
+function apiBoard(db, tid, userId) {
+  var t = requireTournament_(db, tid);
+  var users = activeUsers_(db);
+  var userById = {};
+  db.all('users').forEach(function (u) { userById[u.id] = u; });
+  var entries = db.all('entries').filter(function (e) { return e.tournamentId === tid; });
+  var entryByUser = {};
+  entries.forEach(function (e) { entryByUser[e.userId] = e; });
+
+  var teams = db.all('teams').filter(function (tm) { return tm.tournamentId === tid && tm.status !== TEAM_STATUS.CANCEL; });
+  var inTeam = {};
+  var teamViews = teams.map(function (tm) {
+    var members = joinedMembers_(db, tm.id).map(function (m) {
+      inTeam[m.userId] = tm.id;
+      var u = userById[m.userId];
+      return { id: m.userId, name: u ? u.name : m.userName };
+    });
+    var leader = userById[tm.leaderId];
+    return {
+      id: tm.id, name: tm.name, label: tm.name || members.map(function (m) { return m.name; }).join('・'), status: tm.status, leaderId: tm.leaderId, leaderName: leader ? leader.name : '',
+      members: members, count: members.length, need: Math.max(0, t.min - members.length), room: Math.max(0, t.max - members.length)
+    };
+  });
+  teamViews.sort(function (a, b) {
+    if (a.status !== b.status) return a.status === TEAM_STATUS.DONE ? -1 : 1;
+    return a.name < b.name ? -1 : 1;
+  });
+
+  var groups = { seeking: [], maybe: [], no: [], unanswered: [] };
+  users.forEach(function (u) {
+    var e = entryByUser[u.id];
+    var view = { id: u.id, name: u.name, comment: e ? e.comment : '' };
+    if (!e) groups.unanswered.push(view);
+    else if (e.intent === INTENT.YES) { if (!inTeam[u.id]) groups.seeking.push(view); }
+    else if (e.intent === INTENT.MAYBE) groups.maybe.push(view);
+    else groups.no.push(view);
+  });
+
+  var yesCount = entries.filter(function (e) { return e.intent === INTENT.YES; }).length;
+  var me = userId ? userById[userId] : null;
+  var myEntry = me ? entryByUser[me.id] : null;
+  return {
+    tournament: {
+      id: t.id, name: t.name, date: t.date, organizer: t.organizer, venue: t.venue, format: t.format,
+      min: t.min, max: t.max, answerDeadline: t.answerDeadline, teamDeadline: t.teamDeadline, status: t.status
+    },
+    counts: {
+      yes: yesCount, maybe: groups.maybe.length, no: groups.no.length, unanswered: groups.unanswered.length,
+      confirmedTeams: teamViews.filter(function (x) { return x.status === TEAM_STATUS.DONE; }).length,
+      seeking: groups.seeking.length
+    },
+    teams: teamViews,
+    groups: groups,
+    me: me ? {
+      id: me.id, isAdmin: isAdmin_(me), intent: myEntry ? myEntry.intent : '', comment: myEntry ? myEntry.comment : '',
+      teamId: inTeam[me.id] || '', warning: sameDayWarning_(db, t, me.id)
+    } : null
+  };
+}
+
+// ───────────── 書き込み ─────────────
+
+function apiSaveEntry(db, actorId, tid, intent, comment) {
+  var actor = requireUser_(db, actorId);
+  var t = requireTournament_(db, tid);
+  requireOpen_(t, actor);
+  if ([INTENT.YES, INTENT.MAYBE, INTENT.NO].indexOf(intent) < 0) fail_('回答の種類が正しくありません。');
+
+  var current = joinedInTournament_(db, tid, actor.id);
+  if (intent !== INTENT.YES && current) {
+    if (t.format === FORMAT.SOLO) {
+      db.update('team_members', current.member.id, { status: M_STATUS.LEFT });
+      db.update('teams', current.team.id, { status: TEAM_STATUS.CANCEL });
+    } else {
+      fail_('「' + teamLabel_(db, current.team) + '」に所属しています。先にチームを抜けてから回答を変えてください。');
+    }
+  }
+
+  var warning = intent === INTENT.YES ? sameDayWarning_(db, t, actor.id) : '';
+
+  if (intent === INTENT.YES && t.format === FORMAT.SOLO && !current) {
+    var clash = joinedOnDate_(db, t.date, actor.id);
+    if (clash) fail_('同じ日の別の大会でチームに所属しています。');
+    var teamId = db.newId('TM');
+    db.insert('teams', { id: teamId, tournamentId: tid, name: actor.name, leaderId: actor.id, status: TEAM_STATUS.DONE, createdAt: db.now(), confirmedAt: db.now() });
+    db.insert('team_members', { id: db.newId('M'), teamId: teamId, tournamentId: tid, userId: actor.id, userName: actor.name, status: M_STATUS.JOINED, createdAt: db.now() });
+  }
+
+  upsertEntry_(db, t, actor, intent, comment);
+  log_(db, actor, '参加意思', t.name + '：' + intent + (comment ? '（' + comment + '）' : ''));
+  return { warning: warning };
+}
+
+function apiCreateTeam(db, actorId, tid, name, wantedId) {
+  var actor = requireUser_(db, actorId);
+  var t = requireTournament_(db, tid);
+  requireOpen_(t, actor);
+  if (t.format === FORMAT.SOLO) fail_('個人戦ではチームを作りません。「出る」と答えれば確定です。');
+  name = String(name || '').trim(); // チーム名は空でもよい（メンバー確定後に決めることが多いため）
+  if (name.length > 30) fail_('チーム名は30文字までにしてください。');
+  var dup = name && db.all('teams').some(function (tm) { return tm.tournamentId === tid && tm.status !== TEAM_STATUS.CANCEL && tm.name === name; });
+  if (dup) fail_('同じ名前のチームがすでにあります。');
+  if (joinedOnDate_(db, t.date, actor.id)) fail_('同じ日の大会ですでにチームに所属しています。');
+
+  var e = entryOf_(db, tid, actor.id);
+  if (!e || e.intent !== INTENT.YES) upsertEntry_(db, t, actor, INTENT.YES);
+
+  var teamId = pickId_(db, 'teams', wantedId, 'TM');
+  db.insert('teams', { id: teamId, tournamentId: tid, name: name, leaderId: actor.id, status: TEAM_STATUS.OPEN, createdAt: db.now(), confirmedAt: '' });
+  db.insert('team_members', { id: db.newId('M'), teamId: teamId, tournamentId: tid, userId: actor.id, userName: actor.name, status: M_STATUS.JOINED, createdAt: db.now() });
+  log_(db, actor, 'チーム作成', t.name + '：' + (name || '（名前未定）'));
+  return { teamId: teamId };
+}
+
+/** チーム名が未定のときは「〇〇のチーム」と表示する */
+function teamLabel_(db, team) {
+  if (team.name) return team.name;
+  return memberNames_(db, team.id) + '（名前未定）';
+}
+
+/** チーム名が未定のときの表示用：メンバー名を「・」でつなぐ */
+function memberNames_(db, teamId) {
+  return joinedMembers_(db, teamId).map(function (m) {
+    var u = findById_(db, 'users', m.userId);
+    return u ? u.name : m.userName;
+  }).join('・') || '（メンバーなし）';
+}
+
+function isMemberOf_(db, teamId, userId) {
+  return joinedMembers_(db, teamId).some(function (m) { return m.userId === userId; });
+}
+
+function requireTeamEditor_(db, actor, teamId) {
+  var team = findById_(db, 'teams', teamId);
+  if (!team || team.status === TEAM_STATUS.CANCEL) fail_('チームが見つかりません。');
+  // リーダーは置かない。チームのメンバーなら誰でも編集できる
+  if (!isMemberOf_(db, teamId, actor.id) && !isAdmin_(actor)) fail_('この操作はチームのメンバーか管理者だけができます。');
+  return team;
+}
+
+function apiAddMember(db, actorId, teamId, userId) {
+  var actor = requireUser_(db, actorId);
+  var team = requireTeamEditor_(db, actor, teamId);
+  var t = requireTournament_(db, team.tournamentId);
+  requireOpen_(t, actor);
+  if (team.status === TEAM_STATUS.DONE) fail_('確定済みのチームです。メンバーを変えるには、先に確定を解除してください。');
+  var target = requireUser_(db, userId);
+  var members = joinedMembers_(db, teamId);
+  if (members.length >= t.max) fail_('このチームはもう最大人数（' + t.max + '人）です。');
+  if (joinedOnDate_(db, t.date, target.id)) fail_(target.name + 'さんは同じ日の大会ですでにチームに所属しています。');
+
+  var e = entryOf_(db, t.id, target.id);
+  if (!e || e.intent !== INTENT.YES) upsertEntry_(db, t, target, INTENT.YES);
+  db.insert('team_members', { id: db.newId('M'), teamId: teamId, tournamentId: t.id, userId: target.id, userName: target.name, status: M_STATUS.JOINED, createdAt: db.now() });
+  log_(db, actor, 'メンバー追加', t.name + '：' + teamLabel_(db, team) + ' に ' + target.name);
+  return {};
+}
+
+function apiRemoveMember(db, actorId, teamId, userId) {
+  var actor = requireUser_(db, actorId);
+  var team = findById_(db, 'teams', teamId);
+  if (!team || team.status === TEAM_STATUS.CANCEL) fail_('チームが見つかりません。');
+  var isSelf = actorId === userId;
+  if (!isSelf && !isMemberOf_(db, teamId, actor.id) && !isAdmin_(actor)) fail_('この操作はチームのメンバーか管理者だけができます。');
+  var t = requireTournament_(db, team.tournamentId);
+  requireOpen_(t, actor);
+  if (team.status === TEAM_STATUS.DONE) fail_('確定済みのチームです。先に確定を解除してください。');
+
+  var members = joinedMembers_(db, teamId);
+  var row = null;
+  members.forEach(function (m) { if (m.userId === userId) row = m; });
+  if (!row) fail_('このメンバーはチームにいません。');
+  var target = findById_(db, 'users', userId);
+
+  var label = teamLabel_(db, team);
+  if (members.length === 1) {
+    // 最後の1人が抜けたらチームは取消にする（行は消さない）
+    db.update('team_members', row.id, { status: M_STATUS.LEFT });
+    db.update('teams', team.id, { status: TEAM_STATUS.CANCEL });
+    log_(db, actor, 'チーム解散', t.name + '：' + label);
+    return { disbanded: true };
+  }
+  db.update('team_members', row.id, { status: M_STATUS.LEFT });
+  log_(db, actor, isSelf ? 'チームを抜ける' : 'メンバーを外す', t.name + '：' + label + ' から ' + (target ? target.name : userId));
+  return {};
+}
+
+function apiRenameTeam(db, actorId, teamId, name) {
+  var actor = requireUser_(db, actorId);
+  var team = requireTeamEditor_(db, actor, teamId);
+  var t = requireTournament_(db, team.tournamentId);
+  requireOpen_(t, actor);
+  name = String(name || '').trim();
+  if (!name) fail_('チーム名を入れてください。');
+  if (name.length > 30) fail_('チーム名は30文字までにしてください。');
+  db.update('teams', teamId, { name: name });
+  log_(db, actor, 'チーム名変更', t.name + '：' + teamLabel_(db, team) + ' → ' + name);
+  return {};
+}
+
+function apiSetTeamConfirmed(db, actorId, teamId, confirmed) {
+  var actor = requireUser_(db, actorId);
+  var team = requireTeamEditor_(db, actor, teamId);
+  var t = requireTournament_(db, team.tournamentId);
+  requireOpen_(t, actor);
+  var n = joinedMembers_(db, teamId).length;
+  if (confirmed) {
+    if (n < t.min) fail_('あと' + (t.min - n) + '人そろうと確定できます（最小' + t.min + '人）。');
+    if (n > t.max) fail_('最大人数（' + t.max + '人）を超えています。');
+    db.update('teams', teamId, { status: TEAM_STATUS.DONE, confirmedAt: db.now() });
+    log_(db, actor, 'チーム確定', t.name + '：' + teamLabel_(db, team) + '（' + n + '人）');
+  } else {
+    db.update('teams', teamId, { status: TEAM_STATUS.OPEN, confirmedAt: '' });
+    log_(db, actor, '確定解除', t.name + '：' + teamLabel_(db, team));
+  }
+  return {};
+}
+
+function apiCreateTournament(db, actorId, data) {
+  var actor = requireUser_(db, actorId);
+  if (!isAdmin_(actor)) fail_('大会の登録は管理者だけができます。');
+  data = data || {};
+  var name = String(data.name || '').trim();
+  var date = String(data.date || '').trim();
+  if (!name) fail_('大会名を入れてください。');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) fail_('開催日を入れてください。');
+  var format = data.format;
+  var min, max;
+  if (format === FORMAT.SOLO) { min = 1; max = 1; }
+  else if (format === FORMAT.PAIR) { min = 2; max = 2; }
+  else if (format === FORMAT.TEAM) {
+    min = Number(data.min); max = Number(data.max);
+    if (!(min >= 1 && min <= 5 && max >= min && max <= 5)) fail_('人数は1〜5人で、最小 ≦ 最大にしてください。');
+  } else fail_('形式を選んでください。');
+  var id = pickId_(db, 'tournaments', data.id, 'T');
+  db.insert('tournaments', {
+    id: id, name: name, date: date, organizer: String(data.organizer || ''), venue: String(data.venue || ''),
+    format: format, min: min, max: max, answerDeadline: String(data.answerDeadline || ''), teamDeadline: String(data.teamDeadline || ''),
+    status: T_STATUS.OPEN, createdAt: db.now()
+  });
+  log_(db, actor, '大会登録', name + '（' + date + '・' + format + '）');
+  return { tournamentId: id };
+}
+
+function apiSetTournamentStatus(db, actorId, tid, status) {
+  var actor = requireUser_(db, actorId);
+  if (!isAdmin_(actor)) fail_('大会の状態を変えられるのは管理者だけです。');
+  if ([T_STATUS.OPEN, T_STATUS.CLOSED, T_STATUS.DONE].indexOf(status) < 0) fail_('状態が正しくありません。');
+  var t = requireTournament_(db, tid);
+  db.update('tournaments', tid, { status: status });
+  log_(db, actor, '大会の状態', t.name + '：' + t.status + ' → ' + status);
+  return {};
+}
+
+/** 初期データ（setup で入れるサンプル） */
+function sampleData_(today) {
+  function addDays(n) {
+    var d = new Date(today.getTime() + n * 86400000);
+    var mm = ('0' + (d.getMonth() + 1)).slice(-2), dd = ('0' + d.getDate()).slice(-2);
+    return d.getFullYear() + '-' + mm + '-' + dd;
+  }
+  var names = ['あかさたな', '佐藤', '鈴木', '高橋', '田中', '伊藤', '渡辺', '山本', '中村', '小林', '加藤', '吉田', '山田', '佐々木', '松本', '井上'];
+  var users = names.map(function (n, i) {
+    return { id: 'U' + ('00' + (i + 1)).slice(-3), name: n, role: i < 2 ? ROLE.ADMIN : ROLE.MEMBER, active: true };
+  });
+  var tournaments = [
+    { id: 'T001', name: '（サンプル）冬のモルック大会 チーム戦', date: addDays(24), organizer: '〇〇モルック協会', venue: '〇〇公園', format: FORMAT.TEAM, min: 3, max: 4, answerDeadline: addDays(10), teamDeadline: addDays(17), status: T_STATUS.OPEN },
+    { id: 'T002', name: '（サンプル）ペアカップ', date: addDays(38), organizer: '△△クラブ', venue: '△△運動場', format: FORMAT.PAIR, min: 2, max: 2, answerDeadline: addDays(20), teamDeadline: addDays(30), status: T_STATUS.OPEN },
+    { id: 'T003', name: '（サンプル）個人戦オープン', date: addDays(45), organizer: '□□市', venue: '□□体育館', format: FORMAT.SOLO, min: 1, max: 1, answerDeadline: addDays(30), teamDeadline: addDays(30), status: T_STATUS.OPEN }
+  ];
+  return { users: users, tournaments: tournaments };
+}
+
+function seedSample_(db, today) {
+  var s = sampleData_(today);
+  s.users.forEach(function (u) { db.insert('users', u); });
+  s.tournaments.forEach(function (t) { t.createdAt = db.now(); db.insert('tournaments', t); });
+  // チーム戦のボードに動きが見えるよう、いくつか回答とチームを入れておく
+  apiSaveEntry(db, 'U003', 'T001', INTENT.YES, '');
+  var a = apiCreateTeam(db, 'U003', 'T001', 'チーム鈴木').teamId;
+  apiAddMember(db, 'U003', a, 'U004');
+  apiAddMember(db, 'U003', a, 'U005');
+  apiSetTeamConfirmed(db, 'U003', a, true);
+  var b = apiCreateTeam(db, 'U006', 'T001', 'ピン倒し隊').teamId;
+  apiAddMember(db, 'U006', b, 'U007');
+  apiSaveEntry(db, 'U008', 'T001', INTENT.YES, '誰か誘ってください');
+  apiSaveEntry(db, 'U009', 'T001', INTENT.YES, '');
+  apiSaveEntry(db, 'U010', 'T001', INTENT.MAYBE, '仕事次第');
+  apiSaveEntry(db, 'U011', 'T001', INTENT.NO, '');
+  apiSaveEntry(db, 'U012', 'T002', INTENT.YES, '相方募集中');
+}
+
