@@ -27,5 +27,6 @@ demo = '''<script>
 html = html.replace(include, logicjs + demo)
 html = html.replace('<?!= bootJson ?>', '{"tid":"","appUrl":""}')
 html = html.replace('<base target="_top">\n', '')
+(base/'demo').mkdir(exist_ok=True)
 (base/'demo/index.html').write_text(html)
 print('ok', len(html))
