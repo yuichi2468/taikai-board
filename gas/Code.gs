@@ -133,7 +133,8 @@ var WRITE_APIS = {
   saveEntry: apiSaveEntry, createTeam: apiCreateTeam, addMember: apiAddMember, removeMember: apiRemoveMember,
   renameTeam: apiRenameTeam, setTeamConfirmed: apiSetTeamConfirmed,
   createTournament: apiCreateTournament, setTournamentStatus: apiSetTournamentStatus,
-  registerUser: apiRegisterUser, reviewUser: apiReviewUser
+  registerUser: apiRegisterUser, reviewUser: apiReviewUser,
+  updateTournament: apiUpdateTournament, addGuest: apiAddGuest
 };
 
 /**

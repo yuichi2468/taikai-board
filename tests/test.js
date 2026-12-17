@@ -37,7 +37,23 @@ const d=A('board',['T001']).data.tournament.date;
 let nt=A('createTournament',['U001',{name:'同日大会',date:d,format:'ペア'}]).data.tournamentId;
 r=A('createTeam',['U013',nt,'P']); ok(!r.ok && /同じ日/.test(r.error),'same-day double team blocked');
 r=A('saveEntry',['U009',nt,'出る','']); ok(r.ok && /同じ日/.test(r.data.warning),'same-day yes warning');
-r=A('createTournament',['U005',{name:'x',date:d,format:'個人'}]); ok(!r.ok,'non-admin cannot create tournament');
+r=A('createTournament',['U005',{name:'メンバー登録の大会',date:'2027-03-01',format:'チーム',min:2,max:3,id:'TMEMBER001'}]); ok(r.ok && r.data.tournamentId==='TMEMBER001','member can create tournament');
+r=A('updateTournament',['U006','TMEMBER001',{name:'x',date:'2027-03-01',format:'個人'}]); ok(!r.ok,'other member cannot edit');
+r=A('updateTournament',['U005','TMEMBER001',{name:'直した大会',date:'2027-03-02',format:'チーム',min:2,max:3}]); ok(r.ok && A('board',['TMEMBER001','U005']).data.tournament.name==='直した大会','creator can edit');
+ok(A('board',['TMEMBER001','U005']).data.tournament.canManage && !A('board',['TMEMBER001','U006']).data.tournament.canManage && A('board',['TMEMBER001','U001']).data.tournament.canManage,'canManage flags');
+r=A('setTournamentStatus',['U006','TMEMBER001','取消']); ok(!r.ok,'other member cannot cancel');
+// サークル外の人
+let g=A('createTeam',['U005','TMEMBER001','',]).data.teamId;
+r=A('addGuest',['U005',g,'外部さん','MGUEST00001'],{tid:'TMEMBER001',userId:'U005'}); ok(r.ok && r.board.teams[0].members.some(m=>m.guest&&m.name==='外部さん'&&m.id==='MGUEST00001') && r.board.teams[0].label==='田中・外部さん','guest added');
+r=A('addGuest',['U005',g,'外部さん']); ok(!r.ok,'duplicate guest blocked');
+r=A('addGuest',['U006',g,'他人']); ok(!r.ok,'non-member cannot add guest');
+r=A('setTeamConfirmed',['U005',g,true]); ok(r.ok,'confirm with guest (2/2..3)');
+r=A('updateTournament',['U005','TMEMBER001',{name:'直した大会',date:'2027-03-02',format:'チーム',min:1,max:1}]); ok(!r.ok,'cannot shrink max below team');
+A('setTeamConfirmed',['U005',g,false]);
+r=A('removeMember',['U005',g,'MGUEST00001']); ok(r.ok && !r.data.disbanded,'guest removed');
+A('addGuest',['U005',g,'外部2','MGUEST00002']);
+r=A('removeMember',['U005',g,'U005']); ok(r.ok && r.data.disbanded,'last circle member leaving disbands even with guest');
+r=A('setTournamentStatus',['U005','TMEMBER001','取消']); ok(r.ok && !A('bootstrap',['U005']).data.tournaments.some(t=>t.id==='TMEMBER001'),'creator cancels, hidden from list');
 // solo
 r=A('saveEntry',['U002','T003','出る','']); b=A('board',['T003','U002']).data;
 ok(b.teams.length===1&&b.teams[0].status==='確定'&&b.me.teamId,'solo auto-confirmed');
