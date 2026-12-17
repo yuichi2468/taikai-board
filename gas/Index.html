@@ -399,15 +399,18 @@ var BOOT = <?!= bootJson ?>;
     var g = b.groups;
     var unit = t.format === 'ペア' ? 'ペア' : 'チーム';
 
+    // 名前で探す情報（探し中・募集中・検討中・未回答）を上に、確定したものを下に
+    if (!isSolo) {
+      h += sec(unit + '探し中', g.seeking.length, people(g.seeking, '「出る」と答えてチームがない人はここに出ます。'));
+      h += sec('募集中の' + unit, open.length, open.length ? '<div class="teams">' + open.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">ありません。</p>');
+    }
+    h += sec('検討中', g.maybe.length, people(g.maybe, 'いません。'));
+    h += sec('未回答', g.unanswered.length, people(g.unanswered, '全員回答済みです。'));
     if (isSolo) {
       h += sec('出場確定', done.length, done.length ? '<div class="people">' + done.map(function (x) { return '<span class="person">' + esc(x.members[0] ? x.members[0].name : x.name) + '</span>'; }).join('') + '</div>' : '<p class="empty">まだいません。</p>');
     } else {
       h += sec('確定' + unit, done.length, done.length ? '<div class="teams">' + done.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">まだありません。</p>');
-      h += sec('募集中の' + unit, open.length, open.length ? '<div class="teams">' + open.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">ありません。</p>');
-      h += sec(unit + '探し中', g.seeking.length, people(g.seeking, '「出る」と答えてチームがない人はここに出ます。'));
     }
-    h += sec('検討中', g.maybe.length, people(g.maybe, 'いません。'));
-    h += sec('未回答', g.unanswered.length, people(g.unanswered, '全員回答済みです。'));
     h += '<details class="sec"><summary>出ない（' + g.no.length + '人）</summary><div style="margin-top:8px">' + people(g.no, 'いません。') + '</div></details>';
 
     h += '<div class="share"><button class="line" id="shareLine">LINEで共有</button><button class="ghost" id="copyLink">リンクをコピー</button></div>';
