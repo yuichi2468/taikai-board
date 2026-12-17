@@ -24,13 +24,20 @@ SheetDb.prototype.load_ = function (table) {
   var header = values[0] || [];
   var labelToKey = {};
   SCHEMA[table].forEach(function (c) { labelToKey[c[1]] = c[0]; });
+  // あとから増えた列がシートに無ければ、見出しを右端に足す
+  var have = header.map(function (h) { return String(h).trim(); });
+  var missing = SCHEMA[table].filter(function (c) { return have.indexOf(c[1]) < 0; }).map(function (c) { return c[1]; });
+  if (missing.length && header.length) {
+    sh.getRange(1, header.length + 1, 1, missing.length).setValues([missing]).setFontWeight('bold').setBackground('#eef2f7');
+    header = header.concat(missing);
+  }
   var cols = header.map(function (h) { return labelToKey[String(h).trim()] || null; });
   var rows = [];
   for (var r = 1; r < values.length; r++) {
     var obj = {}, empty = true;
     for (var c = 0; c < cols.length; c++) {
       if (!cols[c]) continue;
-      var v = String(values[r][c]).trim();
+      var v = values[r][c] == null ? '' : String(values[r][c]).trim();
       if (v !== '') empty = false;
       if (DATE_KEYS[cols[c]]) v = normalizeDate_(v);
       obj[cols[c]] = v;
@@ -110,7 +117,8 @@ var READ_APIS = { bootstrap: apiBootstrap, board: apiBoard, snapshot: apiSnapsho
 var WRITE_APIS = {
   saveEntry: apiSaveEntry, createTeam: apiCreateTeam, addMember: apiAddMember, removeMember: apiRemoveMember,
   renameTeam: apiRenameTeam, setTeamConfirmed: apiSetTeamConfirmed,
-  createTournament: apiCreateTournament, setTournamentStatus: apiSetTournamentStatus
+  createTournament: apiCreateTournament, setTournamentStatus: apiSetTournamentStatus,
+  registerUser: apiRegisterUser, reviewUser: apiReviewUser
 };
 
 /**

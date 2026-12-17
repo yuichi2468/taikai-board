@@ -56,5 +56,16 @@ let bs=A('bootstrap',['U003']).data; ok(bs.tournaments.length===4 && bs.me.name=
 r=A('createTeam',['U011','T001','<img src=x onerror=alert(1)>']); ok(r.ok,'html-ish name stored as text (escaped in UI)');
 r=A('createTeam',['U002','T001',''],{tid:'T001',userId:'U002'}); ok(r.ok && r.board.teams.some(x=>x.label==='佐藤' && x.name===''),'unnamed team ok');
 let ut=r.data.teamId; A('addMember',['U002',ut,'U012']); A('addMember',['U002',ut,'U009']); A('setTeamConfirmed',['U002',ut,true]); r=A('renameTeam',['U002',ut,'あとから命名'],{tid:'T001',userId:'U002'}); ok(r.ok && r.board.teams.some(x=>x.name==='あとから命名' && x.status==='確定'),'rename after confirm');
+
+// 本人登録
+r=A('registerUser',['新入生A','UNEW0000001']); ok(r.ok && r.data.userId==='UNEW0000001','self register');
+r=A('registerUser',[' 新入生 a ','UNEW0000002']); ok(!r.ok && /もう登録/.test(r.error),'duplicate name blocked');
+r=A('registerUser',['','UNEW0000003']); ok(!r.ok,'empty name blocked');
+let bsA=A('bootstrap',['U001']).data; ok(bsA.pendingUsers.length===1 && bsA.pendingUsers[0].name==='新入生A','admin sees pending');
+ok(A('bootstrap',['U005']).data.pendingUsers.length===0,'member sees no pending');
+r=A('saveEntry',['UNEW0000001','T001','出る','']); ok(r.ok,'new user can answer');
+r=A('reviewUser',['U005','UNEW0000001',true]); ok(!r.ok,'non-admin cannot review');
+r=A('registerUser',['いたずら','UNEW0000004']); r=A('reviewUser',['U001','UNEW0000004',false]); ok(r.ok && !A('bootstrap',['U001']).data.users.some(u=>u.name==='いたずら'),'reject hides user');
+r=A('reviewUser',['U001','UNEW0000001',true]); ok(r.ok && A('bootstrap',['U001']).data.pendingUsers.length===0,'approve clears pending');
 console.log('log rows',db.all('log').length, 'fails',fails);
 process.exit(fails?1:0);

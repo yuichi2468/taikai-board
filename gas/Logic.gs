@@ -14,7 +14,8 @@ var ROLE = { MEMBER: 'メンバー', ADMIN: '管理者' };
 /** シート構成。key はプログラム内の名前、label はシートの見出し */
 var SCHEMA = {
   users: [
-    ['id', 'ID'], ['name', '名前'], ['role', '権限'], ['active', '有効']
+    ['id', 'ID'], ['name', '名前'], ['role', '権限'], ['active', '有効'],
+    ['createdAt', '登録日時'], ['selfRegistered', '本人登録'], ['checked', '管理者確認']
   ],
   tournaments: [
     ['id', 'ID'], ['name', '大会名'], ['date', '開催日'], ['organizer', '主催'], ['venue', '会場'],
@@ -192,7 +193,11 @@ function apiBootstrap(db, userId) {
     if (da !== dbb) return da - dbb;
     return da ? (a.date < b.date ? 1 : -1) : (a.date < b.date ? -1 : 1);
   });
-  return { users: users, tournaments: tournaments, me: me && isTrue_(me.active) ? { id: me.id, name: me.name, isAdmin: me.role === ROLE.ADMIN } : null };
+  var meOk = me && isTrue_(me.active);
+  // 管理者には、本人が自分で登録してまだ確認していない人を見せる
+  var pendingUsers = meOk && me.role === ROLE.ADMIN ? activeUsers_(db).filter(function (u) { return isTrue_(u.selfRegistered) && !isTrue_(u.checked); })
+    .map(function (u) { return { id: u.id, name: u.name, createdAt: u.createdAt }; }) : [];
+  return { users: users, tournaments: tournaments, pendingUsers: pendingUsers, me: meOk ? { id: me.id, name: me.name, isAdmin: me.role === ROLE.ADMIN } : null };
 }
 
 function apiBoard(db, tid, userId) {
@@ -446,6 +451,36 @@ function apiSetTournamentStatus(db, actorId, tid, status) {
   var t = requireTournament_(db, tid);
   db.update('tournaments', tid, { status: status });
   log_(db, actor, '大会の状態', t.name + '：' + t.status + ' → ' + status);
+  return {};
+}
+
+// ───────────── メンバーの自分で登録 ─────────────
+
+function normName_(s) { return String(s || '').replace(/[\s　]+/g, '').toLowerCase(); }
+
+/** 名前選択の画面から、本人が自分の名前を登録する。管理者があとで確認する */
+function apiRegisterUser(db, name, wantedId) {
+  name = String(name || '').replace(/[\u0000-\u001f]/g, '').trim();
+  if (!name) fail_('名前を入れてください。');
+  if (name.length > 20) fail_('名前は20文字までにしてください。');
+  var dup = activeUsers_(db).some(function (u) { return normName_(u.name) === normName_(name); });
+  if (dup) fail_('「' + name + '」はもう登録されています。一覧から選ぶか、見分けがつく名前（例：' + name + '（大））にしてください。');
+  var id = pickId_(db, 'users', wantedId, 'U');
+  var user = { id: id, name: name, role: ROLE.MEMBER, active: 'TRUE', createdAt: db.now(), selfRegistered: 'TRUE', checked: '' };
+  db.insert('users', user);
+  log_(db, user, '本人登録', name);
+  return { userId: id };
+}
+
+/** 管理者が本人登録を確認する。ok=false なら無効にする（行は消さない） */
+function apiReviewUser(db, actorId, userId, ok) {
+  var actor = requireUser_(db, actorId);
+  if (!isAdmin_(actor)) fail_('確認は管理者だけができます。');
+  var u = findById_(db, 'users', userId);
+  if (!u) fail_('メンバーが見つかりません。');
+  if (ok) db.update('users', userId, { checked: 'TRUE' });
+  else db.update('users', userId, { checked: 'TRUE', active: 'FALSE' });
+  log_(db, actor, ok ? '本人登録を確認' : '本人登録を無効化', u.name);
   return {};
 }
 

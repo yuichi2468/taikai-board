@@ -145,7 +145,7 @@ var BOOT = <?!= bootJson ?>;
     if (!SNAP) return;
     var db = localDb();
     var bs = apiBootstrap(db, S.me ? S.me.id : (store(KEY) || ''));
-    S.users = bs.users; S.tournaments = bs.tournaments; S.me = bs.me;
+    S.users = bs.users; S.tournaments = bs.tournaments; S.me = bs.me; S.pendingUsers = bs.pendingUsers || [];
     if (S.view === 'board') {
       try { S.board = apiBoard(db, S.tid, S.me ? S.me.id : ''); }
       catch (e) { S.view = 'list'; S.tid = ''; S.board = null; }
@@ -233,6 +233,8 @@ var BOOT = <?!= bootJson ?>;
       '<p class="empty" style="margin:4px 0 8px">パスワードはありません。操作はすべて記録されます。</p>' +
       '<input id="nmq" placeholder="名前で絞り込む" autocomplete="off">' +
       '<div class="namelist" id="nml"></div>' +
+      '<div class="tools" style="margin-top:12px"><span class="empty">一覧に自分の名前がない人</span>' +
+      '<div class="row"><input id="nmnew" maxlength="20" placeholder="サークルで呼ばれている名前" autocomplete="off" style="flex:1"><button class="pri" id="nmreg">登録する</button></div></div>' +
       (S.me ? '<div class="row" style="margin-top:12px"><button class="ghost" id="nmc">閉じる</button></div>' : '') + '</div></div>';
     $('modal').innerHTML = html;
     var draw = function () {
@@ -250,6 +252,16 @@ var BOOT = <?!= bootJson ?>;
       if (S.view === 'board') openBoard(S.tid, true); else goList();
     });
     if ($('nmc')) $('nmc').onclick = function () { $('modal').innerHTML = ''; };
+    $('nmreg').onclick = function () {
+      var nm = $('nmnew').value.trim();
+      if (!nm) { toast('名前を入れてください。', true); return $('nmnew').focus(); }
+      var id = newClientId('U');
+      var r = act('registerUser', [nm, id], '「' + nm + '」で登録しました');
+      if (!r || !r.ok) return;
+      store(KEY, id); S.me = { id: id, name: nm };
+      $('modal').innerHTML = '';
+      refresh();
+    };
   }
 
   // ───── 描画 ─────
@@ -282,6 +294,14 @@ var BOOT = <?!= bootJson ?>;
         (t.myTeam ? '<span>所属：' + esc(t.myTeam.name) + '（' + esc(t.myTeam.status) + '）</span>' : '') + '</div></button>';
     };
     var admin = S.me && S.me.isAdmin ? (S.showForm ? formHtml() : '<button class="pri" id="newT" style="margin-bottom:14px">＋ 大会を登録</button>') : '';
+    if (S.me && S.me.isAdmin && S.pendingUsers.length) {
+      admin = '<section class="card"><h3 class="r" style="margin:0 0 4px;font-size:16px">自分で登録した人（確認待ち ' + S.pendingUsers.length + '人）</h3>' +
+        '<p class="empty" style="margin:0 0 8px">知らない名前やいたずら、二重登録は「無効にする」を押してください。</p>' +
+        S.pendingUsers.map(function (u) {
+          return '<div class="row" style="padding:6px 0;border-top:1px dashed var(--line)"><span style="flex:1">' + esc(u.name) + ' <small class="empty">' + esc(String(u.createdAt || '').slice(0, 16)) + '</small></span>' +
+            '<button class="sm pri" data-okuser="' + esc(u.id) + '">OK</button><button class="sm ghost" data-nguser="' + esc(u.id) + '">無効にする</button></div>';
+        }).join('') + '</section>' + admin;
+    }
     return admin + '<div class="tlist">' + (up.map(card).join('') || '<p class="empty">開催予定の大会はまだありません。</p>') + '</div>' +
       (past.length ? '<details class="sec"><summary>終わった大会（' + past.length + '）</summary><div class="tlist" style="margin-top:8px">' + past.map(card).join('') + '</div></details>' : '');
   }
@@ -434,6 +454,8 @@ var BOOT = <?!= bootJson ?>;
     if (el.id === 'back') return goList();
     if (el.id === 'demoReset') { window.DEMO_RESET(); SNAP = null; pending = []; S.view = 'list'; S.tid = ''; return loadAll(); }
     if (el.id === 'newT') { S.showForm = true; return render(); }
+    if (d.okuser) return act('reviewUser', [S.me.id, d.okuser, true], '確認しました');
+    if (d.nguser) return confirmBox('この登録を無効にしますか？名前の一覧から消えます（記録は残ります）。').then(function (y) { if (y) act('reviewUser', [S.me.id, d.nguser, false], '無効にしました'); });
     if (el.id === 'tfCancel') { S.showForm = false; return render(); }
     if (d.intent) {
       if (d.intent === b.me.intent) return;
