@@ -342,7 +342,7 @@ var BOOT = <?!= bootJson ?>;
     var box = $('f_dup'); if (!box) return;
     var d = $('f_date').value, self = S.editT ? S.editT.id : '';
     var same = d ? S.tournaments.filter(function (t) { return t.date === d && t.id !== self; }) : [];
-    box.innerHTML = same.length ? '<div class="warn">同じ日の大会がもうあります：' + same.map(function (t) { return '<button type="button" class="sm ghost" data-open="' + esc(t.id) + '">' + esc(t.name) + '</button>'; }).join(' ') + '<br>同じ大会なら、登録せずにそちらを開いてください。</div>' : '';
+    box.innerHTML = same.length ? '<div class="warn">同じ日にこの大会があります：' + same.map(function (t) { return '<button type="button" class="sm ghost" data-open="' + esc(t.id) + '">' + esc(t.name) + '</button>'; }).join(' ') + '<br>別の大会ならそのまま登録できます。同じ大会なら、登録せずにそちらを開いてください。</div>' : '';
   }
 
   function boardHtml(b) {
