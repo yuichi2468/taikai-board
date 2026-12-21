@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--grass:#1f6b3a;--grass2:#2f8a4e;--red:#d4372c;--yes:#2f8a4e;--maybe:#d9a03a;--bg:#f7f3ec;--card:#ffffff;--ink:#1d2a22;--sub:#5d6b61;--line:#e4ddd0;--wood:#e2b977;--woodbg:#f6e6c8;--no:#9aa39c;--none:#d9d3c7;--warnbg:#fff1e0}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14}
+:root{color-scheme:light;--grass:#1f6b3a;--grass2:#2f8a4e;--red:#d4372c;--yes:#2f8a4e;--maybe:#d9a03a;--bg:#f7f3ec;--card:#ffffff;--ink:#1d2a22;--sub:#5d6b61;--line:#e4ddd0;--wood:#e2b977;--woodbg:#f6e6c8;--no:#9aa39c;--none:#d9d3c7;--warnbg:#fff1e0;--gozone:#e9f4ec;--gozline:#bfdcc8;--restzone:#efece6}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14;--gozone:#16281c;--gozline:#28472f;--restzone:#1a1f1b}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14;--gozone:#16281c;--gozline:#28472f;--restzone:#1a1f1b}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
@@ -66,6 +66,20 @@ main{max-width:880px;margin:0 auto;padding:16px max(16px,4vw) 64px}
 .seg button.on[data-v="出ない"]{background:var(--no);border-color:var(--no);color:#fff}
 .warn{background:var(--warnbg);border-left:4px solid var(--maybe);padding:8px 12px;border-radius:8px;font-size:14px;margin-top:10px}
 .sec{margin-top:18px}
+.zone{border-radius:14px;padding:4px 12px 12px;margin-top:14px}
+.zone .sec{margin-top:10px}
+.zone h3.zh{font-size:15px;margin:8px 0 0;display:flex;align-items:center;gap:8px;letter-spacing:.02em}
+.zone .zc{margin-left:auto;font-size:13px;color:var(--sub);font-weight:700}
+.zone .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.zone .sec h3{font-size:14px;color:var(--sub);margin-bottom:6px}
+.zone.go{background:var(--gozone);border:1px solid var(--gozline)}.zone.go .dot{background:var(--yes)}
+.zone.rest{background:var(--restzone);border:1px dashed var(--none)}.zone.rest .dot{background:var(--no)}
+.zone.done{background:var(--card);border:2px solid var(--grass)}.zone.done .dot{background:var(--grass)}
+.people.seek .person{border-color:var(--yes);border-width:1.5px}
+.people.maybe .person{border-color:var(--maybe);border-width:1.5px}
+.people.none .person{background:transparent;border-style:dashed;color:var(--sub)}
+.people.no .person{background:transparent;border-color:transparent;color:var(--sub);padding-left:4px;padding-right:4px}
+
 @media(max-width:600px){.hero{padding-top:12px;padding-bottom:14px}.hero h2{font-size:21px;margin:6px 0 6px}.hero .meta{font-size:13px;gap:2px 10px}.legend b{font-size:17px}.answer{padding:12px}.sec{margin-top:14px}.answer h3,.sec h3{font-size:16px;margin-bottom:8px}}
 .sec h3 .n{background:var(--woodbg);border-radius:999px;padding:0 10px;font-size:14px}
 .teams{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}
@@ -399,19 +413,21 @@ var BOOT = <?!= bootJson ?>;
     var g = b.groups;
     var unit = t.format === 'ペア' ? 'ペア' : 'チーム';
 
-    // 名前で探す情報（探し中・募集中・検討中・未回答）を上に、確定したものを下に
+    // ひと目でわかるよう3つの枠に分ける：出る気がある人（緑）／まだ・出ない（灰）／確定（濃い緑）
+    var openPeople = open.reduce(function (n, x) { return n + x.count; }, 0);
+    var go = '';
     if (!isSolo) {
-      h += sec(unit + '探し中', g.seeking.length, people(g.seeking, '「出る」と答えてチームがない人はここに出ます。'));
-      h += sec('募集中の' + unit, open.length, open.length ? '<div class="teams">' + open.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">ありません。</p>');
+      go += sec(unit + '探し中', g.seeking.length, people(g.seeking, '「出る」と答えてチームがない人はここに出ます。', 'seek'));
+      go += sec('募集中の' + unit, open.length, open.length ? '<div class="teams">' + open.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">ありません。</p>');
     }
-    h += sec('検討中', g.maybe.length, people(g.maybe, 'いません。'));
-    h += sec('未回答', g.unanswered.length, people(g.unanswered, '全員回答済みです。'));
-    if (isSolo) {
-      h += sec('出場確定', done.length, done.length ? '<div class="people">' + done.map(function (x) { return '<span class="person">' + esc(x.members[0] ? x.members[0].name : x.name) + '</span>'; }).join('') + '</div>' : '<p class="empty">まだいません。</p>');
-    } else {
-      h += sec('確定' + unit, done.length, done.length ? '<div class="teams">' + done.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">まだありません。</p>');
-    }
-    h += '<details class="sec"><summary>出ない（' + g.no.length + '人）</summary><div style="margin-top:8px">' + people(g.no, 'いません。') + '</div></details>';
+    go += sec('検討中', g.maybe.length, people(g.maybe, 'いません。', 'maybe'));
+    h += zone('go', '出る気がある人', (isSolo ? 0 : g.seeking.length + openPeople) + g.maybe.length + '人', go);
+    h += zone('rest', 'まだ・出ない', g.unanswered.length + g.no.length + '人',
+      sec('未回答', g.unanswered.length, people(g.unanswered, '全員回答済みです。', 'none')) +
+      sec('出ない', g.no.length, people(g.no, 'いません。', 'no')));
+    h += zone('done', isSolo ? '出場確定' : '確定' + unit, done.length + (isSolo ? '人' : unit),
+      isSolo ? (done.length ? '<div class="people">' + done.map(function (x) { return '<span class="person">' + esc(x.members[0] ? x.members[0].name : x.name) + '</span>'; }).join('') + '</div>' : '<p class="empty">まだいません。</p>')
+        : (done.length ? '<div class="teams">' + done.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">まだありません。</p>'));
 
     h += '<div class="share"><button class="line" id="shareLine">LINEで共有</button><button class="ghost" id="copyLink">リンクをコピー</button></div>';
     if (t.canManage) {
@@ -425,9 +441,10 @@ var BOOT = <?!= bootJson ?>;
     return h;
   }
 
+  function zone(kind, title, count, body) { return '<section class="zone ' + kind + '"><h3 class="zh"><span class="dot"></span>' + esc(title) + '<span class="zc">' + esc(count) + '</span></h3>' + body + '</section>'; }
   function sec(title, n, body) { return '<section class="sec"><h3>' + esc(title) + ' <span class="n">' + n + '</span></h3>' + body + '</section>'; }
-  function people(list, emptyMsg) {
-    return list.length ? '<div class="people">' + list.map(function (p) { return '<span class="person">' + esc(p.name) + (p.comment ? '<small>' + esc(p.comment) + '</small>' : '') + '</span>'; }).join('') + '</div>' : '<p class="empty">' + esc(emptyMsg) + '</p>';
+  function people(list, emptyMsg, kind) {
+    return list.length ? '<div class="people' + (kind ? ' ' + kind : '') + '">' + list.map(function (p) { return '<span class="person">' + esc(p.name) + (p.comment ? '<small>' + esc(p.comment) + '</small>' : '') + '</span>'; }).join('') + '</div>' : '<p class="empty">' + esc(emptyMsg) + '</p>';
   }
 
   function teamHtml(x, b) {
