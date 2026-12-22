@@ -242,12 +242,14 @@ function recordView_(db, t, me) {
   var sortKey = function (x) { return !x.grade ? 99999 : Number(x.rank) || GRADE_SORT[x.grade] || 10000; };
   var teams = confirmedTeams_(db, t.id).map(function (tm) {
     var r = byTeam[tm.id] || {};
-    var members = joinedMembers_(db, tm.id).map(function (m) {
-      if (isGuest_(m)) return m.userName + '（サークル外）';
-      return userById[m.userId] ? userById[m.userId].name : m.userName;
+    var people = joinedMembers_(db, tm.id).map(function (m) {
+      if (isGuest_(m)) return { id: '', name: m.userName };
+      return { id: m.userId, name: userById[m.userId] ? userById[m.userId].name : m.userName };
     });
-    return { id: tm.id, label: tm.name || members.join('・'), named: !!tm.name, members: members, grade: r.grade || '', rank: r.rank || '', note: r.note || '' };
+    var members = people.map(function (p) { return p.id ? p.name : p.name + '（サークル外）'; });
+    return { id: tm.id, label: tm.name || members.join('・'), named: !!tm.name, name: tm.name, members: members, people: people, grade: r.grade || '', rank: r.rank || '', note: r.note || '' };
   });
+  teams.forEach(function (x) { x.order = sortKey(x); });
   teams.sort(function (a, b) { return sortKey(a) - sortKey(b) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0); });
   var missing = teams.filter(function (x) { return !x.grade; }).length;
   return {
@@ -267,6 +269,143 @@ function wholeNumber_(v, label, max) {
   return String(Number(s));
 }
 
+function countName_(t) { return t.format === FORMAT.SOLO ? '参加人数' : '参加' + countUnit_(t) + '数'; }
+
+/** 1チーム分の成績を確かめて整える */
+function resultFields_(r, label) {
+  var grade = String(r.grade || ''), note = cleanText_(r.note, 100);
+  var rank = wholeNumber_(r.rank, '「' + label + '」の順位', 9999);
+  if (grade && GRADES.indexOf(grade) < 0) fail_('成績の種類が正しくありません。');
+  if (!grade && (rank || note)) fail_('「' + label + '」の成績を選んでください。');
+  if (GRADE_RANK[grade]) rank = String(GRADE_RANK[grade]);
+  return { grade: grade, rank: rank, note: note };
+}
+
+/** 参加チーム数と、サークルから出た数・順位が食い違っていないか。teams = [{ label, rank }] */
+function checkCount_(t, count, teams) {
+  if (!count) return;
+  var unit = countUnit_(t);
+  if (count < teams.length) fail_(countName_(t) + 'が、サークルから出た数（' + teams.length + unit + '）より少なくなっています。');
+  teams.forEach(function (x) {
+    if (Number(x.rank) > count) fail_('「' + x.label + '」の順位（' + x.rank + '位）が、' + countName_(t) + '（' + count + unit + '）より大きくなっています。');
+  });
+}
+
+/** 成績を1行書く。変わっていなければ書かない */
+function writeResult_(db, actor, tid, teamId, v, current) {
+  if (current && current.grade === v.grade && current.rank === v.rank && current.note === v.note) return;
+  var row = { grade: v.grade, rank: v.rank, note: v.note, updatedBy: actor.id, updatedAt: db.now() };
+  if (current) db.update('results', current.id, row);
+  else if (v.grade) { row.id = db.newId('R'); row.tournamentId = tid; row.teamId = teamId; db.insert('results', row); }
+}
+
+/**
+ * 「過去の大会を記録する」で入れた大会か。ボードで参加を募っていないので、終了していて回答が1件もない。
+ * チームは必ず「出る」の回答と一緒に作られるため、ふつうに募集した大会とは混ざらない。
+ */
+function isArchive_(db, t) {
+  return t.status === T_STATUS.DONE && !db.all('entries').some(function (e) { return e.tournamentId === t.id; });
+}
+
+/**
+ * アプリを使う前の大会を、チーム・メンバー・成績ごとまとめて記録する。同じIDの記録があれば、その内容に直す。
+ * （通信が切れて同じ内容がもう一度届いても、二重にならない）
+ * data = { id, name, date, format, venue, organizer, teamCount, links, teams: [{ id, name, members: [メンバーID], guests: [名前], grade, rank, note }] }
+ */
+function apiSavePastRecord(db, actorId, data) {
+  var actor = requireUser_(db, actorId);
+  data = data || {};
+  var old = data.id ? findById_(db, 'tournaments', data.id) : null;
+  if (old) {
+    if (!canManageTournament_(actor, old)) fail_('この記録を直せるのは、登録した人と管理者だけです。');
+    if (!isArchive_(db, old)) fail_('この大会はここでは直せません。大会のページから直してください。');
+  }
+
+  // 先に全部確かめてから書き込む
+  var solo = data.format === FORMAT.SOLO, max = solo ? 1 : data.format === FORMAT.PAIR ? 2 : 5;
+  var unitName = solo ? '人' : data.format === FORMAT.PAIR ? 'ペア' : 'チーム';
+  var seenUser = {}, seenName = {}, oldTeams = {};
+  if (old) confirmedTeams_(db, old.id).forEach(function (tm) { oldTeams[tm.id] = tm; });
+  var teams = (data.teams || []).map(function (x, i) {
+    var pos = (i + 1) + (solo ? '人目' : unitName + '目');
+    var people = (x.members || []).map(function (uid) {
+      var u = findById_(db, 'users', uid);
+      if (!u) fail_('メンバーが見つかりません。画面を最新にしてからやり直してください。');
+      if (seenUser[uid]) fail_(u.name + 'さんが2回入っています。');
+      seenUser[uid] = true;
+      return { userId: u.id, userName: u.name, guest: '' };
+    });
+    var guestSeen = {};
+    (x.guests || []).forEach(function (g) {
+      var name = cleanText_(g, 100);
+      if (!name) return;
+      if (name.length > 20) fail_('名前は20文字までにしてください。');
+      if (guestSeen[normName_(name)]) fail_('「' + name + '」さんが2回入っています。');
+      guestSeen[normName_(name)] = true;
+      people.push({ userId: '', userName: name, guest: 'TRUE' });
+    });
+    if (!people.length) fail_(pos + 'の' + (solo ? '名前' : 'メンバー') + 'を入れてください。');
+    if (people.length > max) fail_(pos + 'の人数が多すぎます（' + max + '人まで）。');
+    var teamName = solo ? people[0].userName : cleanText_(x.name, 100);
+    if (teamName.length > 30) fail_('チーム名は30文字までにしてください。');
+    if (!solo && teamName) {
+      if (seenName[teamName]) fail_('同じ名前の' + unitName + 'が2つあります。');
+      seenName[teamName] = true;
+    }
+    var label = teamName || people.map(function (p) { return p.userName; }).join('・');
+    return { id: x.id, name: teamName, label: label, people: people, result: resultFields_(x, label) };
+  });
+  if (!teams.length) fail_('出た' + (solo ? '人' : unitName) + 'を1つ以上入れてください。');
+
+  var sizes = teams.map(function (x) { return x.people.length; });
+  var f = tournamentFields_({
+    name: cleanText_(data.name, 100), date: data.date, format: data.format, venue: cleanText_(data.venue, 60), organizer: cleanText_(data.organizer, 60),
+    links: data.links || [], min: Math.min.apply(null, sizes), max: Math.max.apply(null, sizes)
+  });
+  if (f.date > today_(db)) fail_('過去の大会の記録なので、開催日は今日までの日にしてください。これからの大会は「大会を登録」から入れてください。');
+  var dup = db.all('tournaments').some(function (t) {
+    return t.status !== T_STATUS.CANCEL && t.date === f.date && normName_(t.name) === normName_(f.name) && !(old && t.id === old.id);
+  });
+  if (dup) fail_('同じ日に「' + f.name + '」がもうあります。そちらの大会のページから成績を入れてください。');
+  f.teamCount = wholeNumber_(data.teamCount, countName_(f), 9999);
+  checkCount_(f, Number(f.teamCount), teams.map(function (x) { return { label: x.label, rank: x.result.rank }; }));
+
+  var tid = old ? old.id : pickId_(db, 'tournaments', data.id, 'T');
+  if (old) db.update('tournaments', tid, f);
+  else {
+    f.id = tid; f.status = T_STATUS.DONE; f.createdAt = db.now(); f.createdBy = actor.id;
+    db.insert('tournaments', f);
+  }
+  var current = {}, kept = {};
+  db.all('results').forEach(function (r) { if (r.tournamentId === tid) current[r.teamId] = r; });
+  teams.forEach(function (x) {
+    var was = x.id && oldTeams[x.id], teamId;
+    if (was) {
+      teamId = was.id;
+      if (was.name !== x.name) db.update('teams', teamId, { name: x.name });
+    } else {
+      teamId = pickId_(db, 'teams', x.id, 'TM');
+      db.insert('teams', { id: teamId, tournamentId: tid, name: x.name, leaderId: x.people[0].userId, status: TEAM_STATUS.DONE, createdAt: db.now(), confirmedAt: db.now() });
+    }
+    kept[teamId] = true;
+    var key = function (p) { return isGuest_(p) ? 'g:' + normName_(p.userName) : 'u:' + p.userId; };
+    var want = {}, have = {};
+    x.people.forEach(function (p) { want[key(p)] = true; });
+    joinedMembers_(db, teamId).forEach(function (m) {
+      if (want[key(m)]) have[key(m)] = true;
+      else db.update('team_members', m.id, { status: M_STATUS.LEFT });
+    });
+    x.people.forEach(function (p) {
+      if (!have[key(p)]) db.insert('team_members', { id: db.newId('M'), teamId: teamId, tournamentId: tid, userId: p.userId, userName: p.userName, status: M_STATUS.JOINED, createdAt: db.now(), guest: p.guest });
+    });
+    writeResult_(db, actor, tid, teamId, x.result, current[teamId]);
+  });
+  // 消されたチームは取消にする（行は消さない）
+  Object.keys(oldTeams).forEach(function (id) { if (!kept[id]) db.update('teams', id, { status: TEAM_STATUS.CANCEL }); });
+  log_(db, actor, old ? '過去の大会を修正' : '過去の大会を記録', f.name + '（' + f.date + '・' + f.format + '）' + teams.map(function (x) { return x.label; }).join('、'));
+  return { tournamentId: tid };
+}
+
 /**
  * 成績を保存する。data = { teamCount, links: [{name, url}], results: [{teamId, grade, rank, note}] }
  * 渡されなかった項目とチームはそのまま残す（同時に入力した人の内容を消さないため）。成績を空にして渡すと取り消し。
@@ -284,11 +423,10 @@ function apiSaveResults(db, actorId, tid, data) {
   db.all('results').forEach(function (r) { if (r.tournamentId === tid) current[r.teamId] = r; });
 
   // 先に全部確かめてから書き込む
-  var unit = countUnit_(t), patch = {};
-  if (data.teamCount !== undefined) patch.teamCount = wholeNumber_(data.teamCount, '参加' + (t.format === FORMAT.SOLO ? '人数' : unit + '数'), 9999);
+  var patch = {};
+  if (data.teamCount !== undefined) patch.teamCount = wholeNumber_(data.teamCount, countName_(t), 9999);
   if (data.links !== undefined) patch.links = linksText_(data.links);
   var count = Number(patch.teamCount !== undefined ? patch.teamCount : t.teamCount) || 0;
-  if (count && count < teams.length) fail_('参加' + (t.format === FORMAT.SOLO ? '人数' : unit + '数') + 'が、サークルから出た数（' + teams.length + unit + '）より少なくなっています。');
 
   var after = {}, writes = [];
   teams.forEach(function (tm) { var c = current[tm.id]; after[tm.id] = { grade: c ? c.grade : '', rank: c ? c.rank : '' }; });
@@ -296,23 +434,13 @@ function apiSaveResults(db, actorId, tid, data) {
     var tm = teamById[r.teamId];
     if (!tm) fail_('成績を入れられるのは、確定したチームだけです。画面を最新にしてからやり直してください。');
     var label = teamLabel_(db, tm);
-    var grade = String(r.grade || ''), note = cleanText_(r.note, 100);
-    var rank = wholeNumber_(r.rank, '「' + label + '」の順位', 9999);
-    if (grade && GRADES.indexOf(grade) < 0) fail_('成績の種類が正しくありません。');
-    if (!grade && (rank || note)) fail_('「' + label + '」の成績を選んでください。');
-    if (GRADE_RANK[grade]) rank = String(GRADE_RANK[grade]);
-    after[tm.id] = { grade: grade, rank: rank };
-    writes.push({ teamId: tm.id, label: label, grade: grade, rank: rank, note: note });
+    var v = resultFields_(r, label);
+    after[tm.id] = v;
+    writes.push({ teamId: tm.id, label: label, grade: v.grade, rank: v.rank, note: v.note });
   });
-  teams.forEach(function (tm) {
-    if (count && Number(after[tm.id].rank) > count) fail_('「' + teamLabel_(db, tm) + '」の順位（' + after[tm.id].rank + '位）が、参加' + (t.format === FORMAT.SOLO ? '人数' : unit + '数') + '（' + count + unit + '）より大きくなっています。');
-  });
+  checkCount_(t, count, teams.map(function (tm) { return { label: teamLabel_(db, tm), rank: after[tm.id].rank }; }));
 
-  writes.forEach(function (w) {
-    var row = { grade: w.grade, rank: w.rank, note: w.note, updatedBy: actor.id, updatedAt: db.now() };
-    if (current[w.teamId]) db.update('results', current[w.teamId].id, row);
-    else if (w.grade) { row.id = db.newId('R'); row.tournamentId = tid; row.teamId = w.teamId; db.insert('results', row); }
-  });
+  writes.forEach(function (w) { writeResult_(db, actor, tid, w.teamId, w, current[w.teamId]); });
 
   // 全チームの成績がそろい、募集中のチームも残っていなければ「終了」にする（メンバーが固定される）
   var hasOpen = db.all('teams').some(function (tm) { return tm.tournamentId === tid && tm.status === TEAM_STATUS.OPEN; });
@@ -406,7 +534,7 @@ function apiBoard(db, tid, userId) {
     tournament: {
       id: t.id, name: t.name, date: t.date, organizer: t.organizer, venue: t.venue, format: t.format,
       min: t.min, max: t.max, answerDeadline: t.answerDeadline, teamDeadline: t.teamDeadline, status: t.status,
-      createdByName: userById[t.createdBy] ? userById[t.createdBy].name : '', canManage: canManageTournament_(me, t),
+      createdByName: userById[t.createdBy] ? userById[t.createdBy].name : '', canManage: canManageTournament_(me, t), archive: isArchive_(db, t),
       links: parseLinks_(t.links)
     },
     record: recordView_(db, t, me),
