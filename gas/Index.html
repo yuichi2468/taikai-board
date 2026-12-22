@@ -152,7 +152,7 @@ select.pk{width:auto;max-width:100%;border-style:dashed;color:var(--sub)}
 .foot{position:sticky;bottom:0;z-index:4;background:var(--bg);border-top:1px solid var(--line);margin:0 calc(-1*max(16px,4vw));padding:10px max(16px,4vw) max(12px,env(safe-area-inset-bottom))}
 .foot button{width:100%}
 .ar{padding:10px 12px}.ar .in{display:grid;grid-template-columns:22px minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;align-items:center}
-.ar .nm{grid-column:2/5}.ar .fm{grid-column:2}.ar input,.ar select{padding:0 8px}.ar button{padding:0;min-width:44px}.ar .dt{grid-column:2/5}.ar .lk{grid-column:2/5}
+.ar .nm{grid-column:2/5}.ar .fm{grid-column:2}.ar input,.ar select{padding:0 8px}.ar button{padding:0;min-width:44px}.ar .dt{grid-column:2/5}.ar .lk{grid-column:2/5;margin:0}
 @media(min-width:680px){.ar .in{grid-template-columns:22px 150px minmax(0,1fr) 110px 130px 44px}.ar .nm,.ar .fm,.ar .dt{grid-column:auto}.ar .lk{grid-column:3/6}}
 .share{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .line{background:#06c755;color:#fff}
@@ -501,7 +501,7 @@ var BOOT = <?!= bootJson ?>;
     Object.keys(d).forEach(function (id) { out[id] = d[id].team; });
     store(draftKey('bulk'), Object.keys(out).length ? JSON.stringify(out) : null);
     var urls = {}, l = S.bulk.links;
-    Object.keys(l).forEach(function (id) { if (l[id].url) urls[id] = l[id].url; });
+    Object.keys(l).forEach(function (id) { if (l[id].url || l[id].name) urls[id] = { name: l[id].name, url: l[id].url }; });
     store(draftKey('bulkL'), Object.keys(urls).length ? JSON.stringify(urls) : null);
   }
   function pastList() { return S.tournaments.filter(function (t) { return t.isPast; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }); }
@@ -519,7 +519,10 @@ var BOOT = <?!= bootJson ?>;
       drafts[id] = { team: saved[id] };
     });
     var urls = S.me.isAdmin && loadDraft('bulkL') || {}, links = {};
-    Object.keys(urls).forEach(function (id) { if (typeof urls[id] === 'string') links[id] = { url: urls[id] }; });
+    Object.keys(urls).forEach(function (id) { 
+      var u = typeof urls[id] === 'string' ? { url: urls[id] } : urls[id] || {}; // 前の版は URL だけを残していた
+      links[id] = { name: String(u.name || ''), url: String(u.url || '') };
+    });
     // 一緒に出た回数が多い人から並べる
     pastList().forEach(function (t) {
       t.record.teams.forEach(function (x) { if (x.mine) x.people.forEach(function (p) { if (p.id && p.id !== S.me.id) count[p.id] = (count[p.id] || 0) + 1; }); });
@@ -541,9 +544,9 @@ var BOOT = <?!= bootJson ?>;
   function bulkReady() {
     return pastList().filter(function (t) { var d = S.bulk.drafts[t.id]; return d && !d.sending && d.team.grade && canFill(t); });
   }
-  // 管理者は、同じ画面で大会のリンクも貼れる。S.bulk.links に 大会ID → { url, err, sending } で持つ
+  // 管理者は、同じ画面で大会のリンクも貼れる。S.bulk.links に 大会ID → { name, url, err, sending } で持つ
   function linkReady() {
-    return !S.me.isAdmin ? [] : pastList().filter(function (t) { var l = S.bulk.links[t.id]; return l && !l.sending && l.url; });
+    return !S.me.isAdmin ? [] : pastList().filter(function (t) { var l = S.bulk.links[t.id]; return l && !l.sending && (l.url || l.name); });
   }
   function bulkBad(id) { var B = S.bulk; return !!(B.drafts[id] && B.drafts[id].err || B.links[id] && B.links[id].err); }
   function bulkBadCount() { return pastList().filter(function (t) { return bulkBad(t.id); }).length; }
@@ -555,12 +558,12 @@ var BOOT = <?!= bootJson ?>;
       if (B.drafts[t.id] && !B.drafts[t.id].sending && !canFill(t)) delete B.drafts[t.id]; // もう記録がある
     });
     keepBulk();
-    var writing = function (y) { return list.filter(function (t) { return yearOf(t) === y && (B.drafts[t.id] || B.links[t.id] && B.links[t.id].url); }).length; };
+    var writing = function (y) { return list.filter(function (t) { return yearOf(t) === y && (B.drafts[t.id] || B.links[t.id] && (B.links[t.id].url || B.links[t.id].name)); }).length; };
     var failed = function (t) { return bulkBad(t.id) ? 0 : 1; };
     var shown = list.filter(function (t) { return yearOf(t) === B.year || !failed(t); }).sort(function (a, b) { return failed(a) - failed(b); });
     return '<section class="hero"><button class="back" id="bulkBack">← もどる</button><h2>まとめて記録する</h2></section>' +
       '<div id="bmsg">' + bulkMsg() + '</div>' +
-      (list.length ? '<p class="empty" style="margin:0 0 10px">出た大会の「記録する」を押すと、その場で入力欄が開きます。' + (S.me.isAdmin ? '大会のリンクは、どの大会にもここで貼れます（管理者だけ）。' : '') + '</p>' : '<p class="empty">終わった大会がまだありません。</p>') +
+      (list.length ? '<p class="empty" style="margin:0 0 10px">出た大会の「記録する」を押すと、その場で入力欄が開きます。' + (S.me.isAdmin ? '大会のリンクは、どの大会にもここで貼れます（管理者だけ）。左に何のリンクか、右にURLを入れます。' : '') + '</p>' : '<p class="empty">終わった大会がまだありません。</p>') +
       (years.length > 1 ? '<div class="pks yrs">' + years.map(function (y) {
         var n = writing(y);
         return '<button class="pk' + (y === B.year ? ' on' : '') + '" data-byear="' + esc(y) + '" aria-pressed="' + (y === B.year) + '">' + esc(y) + '年' + (n ? '（入力中 ' + n + '）' : '') + '</button>';
@@ -603,9 +606,10 @@ var BOOT = <?!= bootJson ?>;
   }
   function bulkLink(t) {
     var l = S.bulk.links[t.id] || {}, h = linksHtml(t.links);
-    if (l.sending || (t.links.length >= MAX_LINKS && !l.url)) return h;
+    if (l.sending || (t.links.length >= MAX_LINKS && !l.url && !l.name)) return h;
     return h + (l.err ? '<p class="errt" role="alert">' + esc(l.err) + '</p>' : '') +
-      '<input class="bl" type="url" inputmode="url" maxlength="1000" style="margin-top:8px" aria-label="' + esc(t.name) + 'のリンク" placeholder="' + (t.links.length ? 'リンクをもう1つ貼る' : '大会のリンクを貼る') + '（任意）" value="' + esc(l.url || '') + '">';
+      '<div class="lkrow" style="margin:8px 0 0"><input class="bl" data-l="name" maxlength="30" aria-label="' + esc(t.name) + 'のリンクの名前" placeholder="何のリンクか" value="' + esc(l.name || '') + '">' +
+      '<input class="bl" data-l="url" type="url" inputmode="url" maxlength="1000" aria-label="' + esc(t.name) + 'のリンク" placeholder="' + (t.links.length ? 'もう1つ貼る（URL）' : 'リンクを貼る（URL）') + '" value="' + esc(l.url || '') + '"></div>';
   }
   function takenIn(t) { var o = {}; t.record.teams.forEach(function (x) { x.people.forEach(function (p) { if (p.id) o[p.id] = true; }); }); return o; }
   function bulkFields(t, d, kind, mine) {
@@ -680,15 +684,15 @@ var BOOT = <?!= bootJson ?>;
     });
     links.forEach(function (t) {
       var l = B.links[t.id], had = t.links.some(function (o) { return o.url === l.url; });
-      send(t, l, B.links, 'bulkL', 'saveResults', [S.me.id, t.id, { links: had ? t.links : t.links.concat([{ name: '', url: l.url }]) }]);
+      send(t, l, B.links, 'bulkL', 'saveResults', [S.me.id, t.id, { links: had ? t.links.map(function (o) { return o.url === l.url && l.name ? { name: l.name, url: o.url } : o; }) : t.links.concat([{ name: l.name, url: l.url }]) }]);
     });
     recompute(); render(); window.scrollTo(0, 0); flush();
   }
   function dropDraft(kind, tid) { var s = loadDraft(kind); if (s && s[tid]) { delete s[tid]; store(draftKey(kind), JSON.stringify(s)); } }
 
   // ───── 大会をまとめて追加（管理者） ─────
-  function newRow(format) { return { id: newClientId('T'), date: '', name: '', format: format || 'チーム', teamCount: '', link: '' }; }
-  function blankRow(r) { return !r.date && !r.name.trim() && !r.teamCount && !(r.link || '').trim(); }
+  function newRow(format) { return { id: newClientId('T'), date: '', name: '', format: format || 'チーム', teamCount: '', linkName: '', link: '' }; }
+  function blankRow(r) { return !r.date && !r.name.trim() && !r.teamCount && !(r.link || '').trim() && !(r.linkName || '').trim(); }
   function openAdd() {
     if (S.addT && S.addT.sending) { S.view = 'addT'; render(); return window.scrollTo(0, 0); }
     var rows = (loadDraft('addT') || []).filter(function (r) { return r && r.id && typeof r.name === 'string'; });
@@ -697,7 +701,7 @@ var BOOT = <?!= bootJson ?>;
     S.view = 'addT'; render(); window.scrollTo(0, 0);
   }
   function keepAdd() {
-    var rows = S.addT.rows.filter(function (r) { return !blankRow(r); }).map(function (r) { return { id: r.id, date: r.date, name: r.name, format: r.format, teamCount: r.teamCount, link: r.link || '' }; });
+    var rows = S.addT.rows.filter(function (r) { return !blankRow(r); }).map(function (r) { return { id: r.id, date: r.date, name: r.name, format: r.format, teamCount: r.teamCount, linkName: r.linkName || '', link: r.link || '' }; });
     store(draftKey('addT'), rows.length ? JSON.stringify(rows) : null);
   }
   function rowHtml(r, i) {
@@ -707,7 +711,8 @@ var BOOT = <?!= bootJson ?>;
       '<select class="fm" data-k="format" aria-label="' + (i + 1) + '行目の形式">' + ['チーム', 'ペア', '個人'].map(function (f) { return '<option value="' + f + '"' + (f === r.format ? ' selected' : '') + '>' + fmtLabel(f) + '</option>'; }).join('') + '</select>' +
       '<input data-k="teamCount" inputmode="numeric" maxlength="4" placeholder="参加数" aria-label="' + (i + 1) + '行目の参加数（任意）" value="' + esc(r.teamCount) + '">' +
       '<button class="ghost" data-ardel="' + esc(r.id) + '" aria-label="' + (i + 1) + '行目を消す">×</button>' +
-      '<input class="lk" data-k="link" type="url" inputmode="url" maxlength="1000" placeholder="大会のリンク（任意）" aria-label="' + (i + 1) + '行目のリンク（任意）" value="' + esc(r.link || '') + '"></div>' + (r.err ? '<p class="errt" role="alert">' + esc(r.err) + '</p>' : '') + '</div>';
+      '<div class="lkrow lk"><input data-k="linkName" maxlength="30" placeholder="何のリンクか" aria-label="' + (i + 1) + '行目のリンクの名前（任意）" value="' + esc(r.linkName || '') + '">' +
+      '<input data-k="link" type="url" inputmode="url" maxlength="1000" placeholder="リンクのURL（任意）" aria-label="' + (i + 1) + '行目のリンク（任意）" value="' + esc(r.link || '') + '"></div></div>' + (r.err ? '<p class="errt" role="alert">' + esc(r.err) + '</p>' : '') + '</div>';
   }
   function addHtml() {
     var A = S.addT, bad = A.rows.filter(function (r) { return r.err; }).length;
@@ -730,7 +735,7 @@ var BOOT = <?!= bootJson ?>;
   }
   function saveAdd() {
     var A = S.addT, rows = A.rows.filter(function (r) { return !blankRow(r); });
-    var send = function (r) { return { id: r.id, date: r.date, name: r.name, format: r.format, teamCount: r.teamCount, links: r.link ? [{ name: '', url: r.link }] : [] }; };
+    var send = function (r) { return { id: r.id, date: r.date, name: r.name, format: r.format, teamCount: r.teamCount, links: [{ name: r.linkName || '', url: r.link || '' }] }; };
     A.saved = 0; rows.forEach(function (r) { r.err = ''; });
     var mark = function (failed) { (failed || []).forEach(function (f) { rows.forEach(function (r) { if (r.id === f.id) r.err = f.error; }); }); };
     var trial = demoApi(localDb(), 'addPastTournaments', [S.me.id, rows.map(send)]);
@@ -1274,7 +1279,8 @@ var BOOT = <?!= bootJson ?>;
   $('app').addEventListener('input', function (e) {
     var c = e.target.classList, bt = e.target.closest('[data-bt]'), ar = e.target.closest('[data-ar]');
     if (bt && c.contains('bl')) {
-      S.bulk.links[bt.dataset.bt] = { url: e.target.value.trim() };
+      var l = S.bulk.links[bt.dataset.bt] || {}, nl = { name: l.name || '', url: l.url || '' };
+      nl[e.target.dataset.l] = e.target.value.trim(); S.bulk.links[bt.dataset.bt] = nl;
       keepBulk(); return bulkFoot();
     }
     if (bt && (c.contains('br') || c.contains('bn'))) {
