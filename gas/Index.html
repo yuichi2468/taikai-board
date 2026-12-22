@@ -152,8 +152,8 @@ select.pk{width:auto;max-width:100%;border-style:dashed;color:var(--sub)}
 .foot{position:sticky;bottom:0;z-index:4;background:var(--bg);border-top:1px solid var(--line);margin:0 calc(-1*max(16px,4vw));padding:10px max(16px,4vw) max(12px,env(safe-area-inset-bottom))}
 .foot button{width:100%}
 .ar{padding:10px 12px}.ar .in{display:grid;grid-template-columns:22px minmax(0,1fr) minmax(0,1fr) 44px;gap:8px;align-items:center}
-.ar .nm{grid-column:2/5}.ar .fm{grid-column:2}.ar input,.ar select{padding:0 8px}.ar button{padding:0;min-width:44px}.ar .dt{grid-column:2/5}
-@media(min-width:680px){.ar .in{grid-template-columns:22px 150px minmax(0,1fr) 110px 130px 44px}.ar .nm,.ar .fm,.ar .dt{grid-column:auto}}
+.ar .nm{grid-column:2/5}.ar .fm{grid-column:2}.ar input,.ar select{padding:0 8px}.ar button{padding:0;min-width:44px}.ar .dt{grid-column:2/5}.ar .lk{grid-column:2/5}
+@media(min-width:680px){.ar .in{grid-template-columns:22px 150px minmax(0,1fr) 110px 130px 44px}.ar .nm,.ar .fm,.ar .dt{grid-column:auto}.ar .lk{grid-column:3/6}}
 .share{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .line{background:#06c755;color:#fff}
 @media(prefers-reduced-motion:no-preference){.toast{animation:up .2s ease-out}@keyframes up{from{transform:translate(-50%,10px);opacity:0}}}
@@ -500,6 +500,9 @@ var BOOT = <?!= bootJson ?>;
     var out = {}, d = S.bulk.drafts;
     Object.keys(d).forEach(function (id) { out[id] = d[id].team; });
     store(draftKey('bulk'), Object.keys(out).length ? JSON.stringify(out) : null);
+    var urls = {}, l = S.bulk.links;
+    Object.keys(l).forEach(function (id) { if (l[id].url) urls[id] = l[id].url; });
+    store(draftKey('bulkL'), Object.keys(urls).length ? JSON.stringify(urls) : null);
   }
   function pastList() { return S.tournaments.filter(function (t) { return t.isPast; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }); }
   function tById(id) { return S.tournaments.filter(function (t) { return t.id === id; })[0]; }
@@ -515,6 +518,8 @@ var BOOT = <?!= bootJson ?>;
       saved[id].members = saved[id].members.filter(function (m) { return known[m]; });
       drafts[id] = { team: saved[id] };
     });
+    var urls = S.me.isAdmin && loadDraft('bulkL') || {}, links = {};
+    Object.keys(urls).forEach(function (id) { if (typeof urls[id] === 'string') links[id] = { url: urls[id] }; });
     // 一緒に出た回数が多い人から並べる
     pastList().forEach(function (t) {
       t.record.teams.forEach(function (x) { if (x.mine) x.people.forEach(function (p) { if (p.id && p.id !== S.me.id) count[p.id] = (count[p.id] || 0) + 1; }); });
@@ -523,7 +528,7 @@ var BOOT = <?!= bootJson ?>;
     var mates = others.filter(function (id) { return count[id]; }).sort(function (a, b) { return count[b] - count[a]; }).slice(0, 8);
     if (others.length <= 12) mates = mates.concat(others.filter(function (id) { return mates.indexOf(id) < 0; }));
     var years = pastList().map(yearOf);
-    S.bulk = { me: S.me.id, drafts: drafts, mates: mates, year: years[0] || '', total: 0, done: 0, saved: 0 };
+    S.bulk = { me: S.me.id, drafts: drafts, links: links, mates: mates, year: years[0] || '', total: 0, done: 0, saved: {} };
     S.view = 'bulk'; render(); window.scrollTo(0, 0);
   }
 
@@ -536,6 +541,12 @@ var BOOT = <?!= bootJson ?>;
   function bulkReady() {
     return pastList().filter(function (t) { var d = S.bulk.drafts[t.id]; return d && !d.sending && d.team.grade && canFill(t); });
   }
+  // 管理者は、同じ画面で大会のリンクも貼れる。S.bulk.links に 大会ID → { url, err, sending } で持つ
+  function linkReady() {
+    return !S.me.isAdmin ? [] : pastList().filter(function (t) { var l = S.bulk.links[t.id]; return l && !l.sending && l.url; });
+  }
+  function bulkBad(id) { var B = S.bulk; return !!(B.drafts[id] && B.drafts[id].err || B.links[id] && B.links[id].err); }
+  function bulkBadCount() { return pastList().filter(function (t) { return bulkBad(t.id); }).length; }
 
   function bulkHtml() {
     var B = S.bulk, list = pastList(), years = [];
@@ -544,12 +555,12 @@ var BOOT = <?!= bootJson ?>;
       if (B.drafts[t.id] && !B.drafts[t.id].sending && !canFill(t)) delete B.drafts[t.id]; // もう記録がある
     });
     keepBulk();
-    var writing = function (y) { return list.filter(function (t) { return yearOf(t) === y && B.drafts[t.id]; }).length; };
-    var failed = function (t) { return B.drafts[t.id] && B.drafts[t.id].err ? 0 : 1; };
+    var writing = function (y) { return list.filter(function (t) { return yearOf(t) === y && (B.drafts[t.id] || B.links[t.id] && B.links[t.id].url); }).length; };
+    var failed = function (t) { return bulkBad(t.id) ? 0 : 1; };
     var shown = list.filter(function (t) { return yearOf(t) === B.year || !failed(t); }).sort(function (a, b) { return failed(a) - failed(b); });
     return '<section class="hero"><button class="back" id="bulkBack">← もどる</button><h2>まとめて記録する</h2></section>' +
       '<div id="bmsg">' + bulkMsg() + '</div>' +
-      (list.length ? '<p class="empty" style="margin:0 0 10px">出た大会の「記録する」を押すと、その場で入力欄が開きます。</p>' : '<p class="empty">終わった大会がまだありません。</p>') +
+      (list.length ? '<p class="empty" style="margin:0 0 10px">出た大会の「記録する」を押すと、その場で入力欄が開きます。' + (S.me.isAdmin ? '大会のリンクは、どの大会にもここで貼れます（管理者だけ）。' : '') + '</p>' : '<p class="empty">終わった大会がまだありません。</p>') +
       (years.length > 1 ? '<div class="pks yrs">' + years.map(function (y) {
         var n = writing(y);
         return '<button class="pk' + (y === B.year ? ' on' : '') + '" data-byear="' + esc(y) + '" aria-pressed="' + (y === B.year) + '">' + esc(y) + '年' + (n ? '（入力中 ' + n + '）' : '') + '</button>';
@@ -559,26 +570,28 @@ var BOOT = <?!= bootJson ?>;
       '<div class="foot"><button class="pri" id="bulkSave"></button></div>';
   }
   function bulkMsg() {
-    var B = S.bulk, bad = Object.keys(B.drafts).filter(function (id) { return B.drafts[id].err; }).length;
-    if (B.done < B.total) return '<div class="card" role="status"><b class="r">保存しています… ' + B.done + '/' + B.total + '大会</b></div>';
-    if (!B.saved && !bad) return '';
-    return '<div class="card" role="status"><b class="r">' + (B.saved ? B.saved + '大会を保存しました' : '保存できませんでした') + '</b>' + (bad ? '<p class="empty" style="margin:4px 0 0">赤い枠の' + bad + '大会は、直すと保存できます。</p>' : '') + '</div>';
+    var B = S.bulk, bad = bulkBadCount(), saved = Object.keys(B.saved).length;
+    if (B.done < B.total) return '<div class="card" role="status"><b class="r">保存しています… ' + B.done + '/' + B.total + '</b></div>';
+    if (!saved && !bad) return '';
+    return '<div class="card" role="status"><b class="r">' + (saved ? saved + '大会を保存しました' : '保存できませんでした') + '</b>' + (bad ? '<p class="empty" style="margin:4px 0 0">赤い枠の' + bad + '大会は、直すと保存できます。</p>' : '') + '</div>';
   }
   function drawBulk() {
     [].forEach.call(document.querySelectorAll('[data-bt]'), function (el) { drawBulkCard(el.dataset.bt); });
     bulkFoot();
   }
   function bulkFoot() {
-    var n = bulkReady().length, btn = $('bulkSave'); if (!btn) return;
+    var btn = $('bulkSave'), ids = {}; if (!btn) return;
+    bulkReady().concat(linkReady()).forEach(function (t) { ids[t.id] = true; });
+    var n = Object.keys(ids).length;
     btn.disabled = !n;
-    btn.textContent = n ? n + '大会をまとめて保存する' : '成績を選ぶと保存できます';
+    btn.textContent = n ? n + '大会をまとめて保存する' : S.me.isAdmin ? '成績かリンクを入れると保存できます' : '成績を選ぶと保存できます';
   }
   function drawBulkCard(tid) {
     var el = document.querySelector('[data-bt="' + tid + '"]'), t = tById(tid);
     if (!el || !t) return;
     var B = S.bulk, d = B.drafts[tid], kind = bulkKind(t), mine = t.record.teams.filter(function (x) { return x.mine; })[0];
     var editing = d && !d.sending;
-    el.className = 'card bt' + (editing ? d.err ? ' bad' : ' on' : '');
+    el.className = 'card bt' + (bulkBad(tid) ? ' bad' : editing ? ' on' : '');
     var right = d && d.sending ? '<span class="chip">保存中</span>' : kind === 'done' ? '<span class="chip none">記録済み</span>' :
       kind === 'open' ? '<button class="sm ghost" data-open="' + esc(tid) + '">確定する</button>' :
       editing ? '<button class="sm ghost" data-bclose="1">やめる</button>' : '<button class="sm" data-bopen="1" aria-label="' + esc(t.name) + 'を記録する">＋ 記録する</button>';
@@ -586,7 +599,13 @@ var BOOT = <?!= bootJson ?>;
     if (kind === 'open') h += '<p class="empty" style="margin:4px 0 0">チームが募集中のままです。大会のページで確定すると、成績を入れられます。</p>';
     if (kind === 'done' && !(d && d.sending)) h += '<div class="rs">' + badge(mine) + '<div><b>' + esc(mine.label) + '</b></div></div>';
     if (editing) h += bulkFields(t, d, kind, mine);
-    el.innerHTML = h;
+    el.innerHTML = h + (S.me.isAdmin ? bulkLink(t) : '');
+  }
+  function bulkLink(t) {
+    var l = S.bulk.links[t.id] || {}, h = linksHtml(t.links);
+    if (l.sending || (t.links.length >= MAX_LINKS && !l.url)) return h;
+    return h + (l.err ? '<p class="errt" role="alert">' + esc(l.err) + '</p>' : '') +
+      '<input class="bl" type="url" inputmode="url" maxlength="1000" style="margin-top:8px" aria-label="' + esc(t.name) + 'のリンク" placeholder="' + (t.links.length ? 'リンクをもう1つ貼る' : '大会のリンクを貼る') + '（任意）" value="' + esc(l.url || '') + '">';
   }
   function takenIn(t) { var o = {}; t.record.teams.forEach(function (x) { x.people.forEach(function (p) { if (p.id) o[p.id] = true; }); }); return o; }
   function bulkFields(t, d, kind, mine) {
@@ -636,35 +655,40 @@ var BOOT = <?!= bootJson ?>;
 
   function saveBulk() {
     var B = S.bulk, sendingNow = B.done < B.total;
-    if (!sendingNow) { B.total = 0; B.done = 0; B.saved = 0; }
-    bulkReady().forEach(function (t) {
-      var d = B.drafts[t.id], x = d.team, name, args;
-      if (bulkKind(t) === 'grade') {
-        name = 'saveResults';
-        args = [S.me.id, t.id, { results: [{ teamId: t.record.teams.filter(function (m) { return m.mine; })[0].id, grade: x.grade, rank: x.rank, note: '' }] }];
-      } else {
-        name = 'savePastTeam';
-        args = [S.me.id, t.id, { team: { id: x.id, name: x.name, members: x.members.slice(), guests: x.guests.slice(), grade: x.grade, rank: x.rank, note: '' } }];
-      }
+    if (!sendingNow) { B.total = 0; B.done = 0; B.saved = {}; }
+    // d は書きかけ（成績かリンク）、from はそれが入っている所
+    var send = function (t, d, from, kind, name, args) {
       var trial = demoApi(localDb(), name, args);
       if (!trial.ok) { d.err = trial.error; return; }
       d.err = ''; d.sending = true; B.total++;
       pending.push({ name: name, args: args, tries: 0, done: function (res) {
         d.sending = false; B.done++;
-        if (res.ok) { delete B.drafts[t.id]; B.saved++; } else d.err = res.error;
-        if (S.bulk === B) keepBulk(); else if (res.ok) dropDraft(t.id);
+        if (res.ok) { delete from[t.id]; B.saved[t.id] = true; } else d.err = res.error;
+        if (S.bulk === B) keepBulk(); else if (res.ok) dropDraft(kind, t.id);
         if (S.bulk !== B || S.view !== 'bulk') { if (!res.ok) toast('「' + t.name + '」を保存できませんでした：' + res.error, true); return; } // もう画面を離れている
-        if (B.done === B.total && Object.keys(B.drafts).some(function (id) { return B.drafts[id].err; }) && !document.querySelector('[data-bt] :focus')) { render(); window.scrollTo(0, 0); return; }
-        $('bmsg').innerHTML = bulkMsg(); drawBulkCard(t.id); bulkFoot();
+        if (B.done === B.total && bulkBadCount() && !document.querySelector('[data-bt] :focus')) { render(); window.scrollTo(0, 0); return; }
+        $('bmsg').innerHTML = bulkMsg(); bulkFoot();
+        var at = document.activeElement; // この大会のリンクを打っている間は、欄を作り直さない
+        if (!(at && at.classList.contains('bl') && at.closest('[data-bt]').dataset.bt === t.id)) drawBulkCard(t.id);
       } });
+    };
+    var links = linkReady();
+    bulkReady().forEach(function (t) {
+      var d = B.drafts[t.id], x = d.team;
+      if (bulkKind(t) === 'grade') send(t, d, B.drafts, 'bulk', 'saveResults', [S.me.id, t.id, { results: [{ teamId: t.record.teams.filter(function (m) { return m.mine; })[0].id, grade: x.grade, rank: x.rank, note: '' }] }]);
+      else send(t, d, B.drafts, 'bulk', 'savePastTeam', [S.me.id, t.id, { team: { id: x.id, name: x.name, members: x.members.slice(), guests: x.guests.slice(), grade: x.grade, rank: x.rank, note: '' } }]);
+    });
+    links.forEach(function (t) {
+      var l = B.links[t.id], had = t.links.some(function (o) { return o.url === l.url; });
+      send(t, l, B.links, 'bulkL', 'saveResults', [S.me.id, t.id, { links: had ? t.links : t.links.concat([{ name: '', url: l.url }]) }]);
     });
     recompute(); render(); window.scrollTo(0, 0); flush();
   }
-  function dropDraft(tid) { var s = loadDraft('bulk'); if (s && s[tid]) { delete s[tid]; store(draftKey('bulk'), JSON.stringify(s)); } }
+  function dropDraft(kind, tid) { var s = loadDraft(kind); if (s && s[tid]) { delete s[tid]; store(draftKey(kind), JSON.stringify(s)); } }
 
   // ───── 大会をまとめて追加（管理者） ─────
-  function newRow(format) { return { id: newClientId('T'), date: '', name: '', format: format || 'チーム', teamCount: '' }; }
-  function blankRow(r) { return !r.date && !r.name.trim() && !r.teamCount; }
+  function newRow(format) { return { id: newClientId('T'), date: '', name: '', format: format || 'チーム', teamCount: '', link: '' }; }
+  function blankRow(r) { return !r.date && !r.name.trim() && !r.teamCount && !(r.link || '').trim(); }
   function openAdd() {
     if (S.addT && S.addT.sending) { S.view = 'addT'; render(); return window.scrollTo(0, 0); }
     var rows = (loadDraft('addT') || []).filter(function (r) { return r && r.id && typeof r.name === 'string'; });
@@ -673,7 +697,7 @@ var BOOT = <?!= bootJson ?>;
     S.view = 'addT'; render(); window.scrollTo(0, 0);
   }
   function keepAdd() {
-    var rows = S.addT.rows.filter(function (r) { return !blankRow(r); }).map(function (r) { return { id: r.id, date: r.date, name: r.name, format: r.format, teamCount: r.teamCount }; });
+    var rows = S.addT.rows.filter(function (r) { return !blankRow(r); }).map(function (r) { return { id: r.id, date: r.date, name: r.name, format: r.format, teamCount: r.teamCount, link: r.link || '' }; });
     store(draftKey('addT'), rows.length ? JSON.stringify(rows) : null);
   }
   function rowHtml(r, i) {
@@ -682,14 +706,15 @@ var BOOT = <?!= bootJson ?>;
       '<input class="nm" data-k="name" maxlength="60" placeholder="大会名" aria-label="' + (i + 1) + '行目の大会名" value="' + esc(r.name) + '">' +
       '<select class="fm" data-k="format" aria-label="' + (i + 1) + '行目の形式">' + ['チーム', 'ペア', '個人'].map(function (f) { return '<option value="' + f + '"' + (f === r.format ? ' selected' : '') + '>' + fmtLabel(f) + '</option>'; }).join('') + '</select>' +
       '<input data-k="teamCount" inputmode="numeric" maxlength="4" placeholder="参加数" aria-label="' + (i + 1) + '行目の参加数（任意）" value="' + esc(r.teamCount) + '">' +
-      '<button class="ghost" data-ardel="' + esc(r.id) + '" aria-label="' + (i + 1) + '行目を消す">×</button></div>' + (r.err ? '<p class="errt" role="alert">' + esc(r.err) + '</p>' : '') + '</div>';
+      '<button class="ghost" data-ardel="' + esc(r.id) + '" aria-label="' + (i + 1) + '行目を消す">×</button>' +
+      '<input class="lk" data-k="link" type="url" inputmode="url" maxlength="1000" placeholder="大会のリンク（任意）" aria-label="' + (i + 1) + '行目のリンク（任意）" value="' + esc(r.link || '') + '"></div>' + (r.err ? '<p class="errt" role="alert">' + esc(r.err) + '</p>' : '') + '</div>';
   }
   function addHtml() {
     var A = S.addT, bad = A.rows.filter(function (r) { return r.err; }).length;
     return '<section class="hero"><button class="back" id="bulkBack">← もどる</button><h2>大会をまとめて追加</h2></section>' +
       (A.sending ? '<div class="card" role="status"><b class="r">追加しています…</b></div>' : A.saved || bad ? '<div class="card" role="status"><b class="r">' + (A.saved ? A.saved + '大会を追加しました' : '追加できませんでした') + '</b>' +
         (bad ? '<p class="empty" style="margin:4px 0 0">赤い枠の' + bad + '大会は、直すと追加できます。</p>' : '') + (A.saved ? '<div class="row" style="margin-top:8px"><button class="sm" id="openBulk">自分の成績をまとめて記録する</button></div>' : '') + '</div>' : '') +
-      '<p class="empty" style="margin:0 0 10px">終わった大会を1行に1つ入れます。参加数は空でも構いません。チームと成績は、出た人があとから入れます。</p>' +
+      '<p class="empty" style="margin:0 0 10px">終わった大会を1行に1つ入れます。参加数とリンクは空でも構いません。チームと成績は、出た人があとから入れます。</p>' +
       '<div id="ars">' + A.rows.map(rowHtml).join('') + '</div><button class="ghost" id="arAdd" style="width:100%;margin-bottom:16px">＋ 行を足す</button>' +
       '<div class="foot"><button class="pri" id="addSave"></button></div>';
   }
@@ -705,7 +730,7 @@ var BOOT = <?!= bootJson ?>;
   }
   function saveAdd() {
     var A = S.addT, rows = A.rows.filter(function (r) { return !blankRow(r); });
-    var send = function (r) { return { id: r.id, date: r.date, name: r.name, format: r.format, teamCount: r.teamCount }; };
+    var send = function (r) { return { id: r.id, date: r.date, name: r.name, format: r.format, teamCount: r.teamCount, links: r.link ? [{ name: '', url: r.link }] : [] }; };
     A.saved = 0; rows.forEach(function (r) { r.err = ''; });
     var mark = function (failed) { (failed || []).forEach(function (f) { rows.forEach(function (r) { if (r.id === f.id) r.err = f.error; }); }); };
     var trial = demoApi(localDb(), 'addPastTournaments', [S.me.id, rows.map(send)]);
@@ -1095,7 +1120,7 @@ var BOOT = <?!= bootJson ?>;
     ['チームやペアを組む', '<ul><li>「チームを作る（ペアを作る）」を押します。<b>チーム名は空のままでOK</b>です。あとから決められます。</li><li>リーダーはいません。チームのメンバーなら誰でも、追加・確定・名前決めができます。</li><li><b>メンバーを追加</b>：一覧から選んで「追加」。</li><li><b>＋ サークル外の人を追加</b>：名前を入れるだけで追加できます（名前の横に「外」と出ます）。</li><li>人数がそろったら「このチームで確定」。メンバーを変えるときは「確定を解除」します。</li><li>同じ日の大会で入れるチームは、1人1つまでです。</li><li>ほかの人のチームに入りたいときは、そのメンバーに声をかけてください。「出る」と答えておけば「チーム探し中」に名前が出ます。</li></ul>'],
     ['みんなに知らせる', '<ul><li>大会ページのいちばん下の「LINEで共有」で、大会名・日付・締切とリンクを送れます。</li><li>「リンクをコピー」はLINE以外に貼るときに使います。</li></ul>'],
     ['大会を登録する・直す', '<ul><li>大会一覧の「＋ 大会を登録」から、誰でも登録できます。</li><li>同じ日の大会があると黄色い枠で知らせます。同じ大会ならそちらを開き、別の大会ならそのまま登録してください。</li><li>登録した人は、大会ページの下の「大会の管理」で内容を直したり、状態を変えたりできます。</li><li>状態：<b>締切</b>にすると回答やチームを変えられなくなります。<b>終了</b>で「記録」タブに移ります。<b>取消</b>で一覧から消えます。</li></ul>'],
-    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
+    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。管理者は、同じ画面で大会のリンクもまとめて貼れます。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。リンクも一緒に貼れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
     ['よくある質問', '<ul><li><b>ほかの人の変更がすぐ見えない</b>：1分ごと、またはページに戻ったときに最新になります。</li><li><b>「保存中…」「再送信中…」と出る</b>：電波が弱いときに出ます。少し待てば自動で保存されます。</li><li><b>締切後に変えたい</b>：管理者に連絡してください。</li></ul>']
   ];
   function showHelp() {
@@ -1248,6 +1273,10 @@ var BOOT = <?!= bootJson ?>;
   // まとめて入力する画面は、打つたびに内容を覚える
   $('app').addEventListener('input', function (e) {
     var c = e.target.classList, bt = e.target.closest('[data-bt]'), ar = e.target.closest('[data-ar]');
+    if (bt && c.contains('bl')) {
+      S.bulk.links[bt.dataset.bt] = { url: e.target.value.trim() };
+      keepBulk(); return bulkFoot();
+    }
     if (bt && (c.contains('br') || c.contains('bn'))) {
       S.bulk.drafts[bt.dataset.bt].team[c.contains('br') ? 'rank' : 'name'] = e.target.value.trim();
       return keepBulk();
@@ -1274,6 +1303,7 @@ var BOOT = <?!= bootJson ?>;
   $('app').addEventListener('change', function (e) {
     var bt = e.target.closest('[data-bt]');
     if (bt) {
+      if (e.target.classList.contains('bl')) return;
       var bid = bt.dataset.bt, x = S.bulk.drafts[bid].team;
       if (e.target.classList.contains('bg')) {
         var fix = GRADE_RANK[e.target.value], r0 = bt.querySelector('.br');
