@@ -159,7 +159,7 @@ r=pt('U012','TBULK000001',{team:{id:'TMBULK00001',members:['U012','U013'],guests
 r=pr(admin,{id:'TBULK000002',name:'一括B改',date:'2017-06-01',format:'ペア',venue:'公園',teams:[],removed:[]}); ok(r.ok && A('board',['TBULK000002']).data.tournament.venue==='公園','edit a tournament with no teams '+(r.error||''));
 r=pr(admin,{id:'TBULK000002',name:'一括B改',date:'2017-06-01',format:'個人',teams:[],removed:[]}); ok(r.ok && A('board',['TBULK000002']).data.tournament.format==='個人','change format with no teams '+(r.error||''));
 // 1回戦敗退・2回戦敗退
-r=pr('U010',{id:'TROUND00001',name:'回戦',date:'2016-05-01',format:'個人',teams:[{members:['U003'],grade:'予選敗退'},{members:['U004'],grade:'1回戦敗退'},{members:['U005'],grade:'2回戦敗退'},{members:['U006'],grade:'ベスト16'}]});
-ok(r.ok && A('board',['TROUND00001']).data.record.teams.map(x=>x.grade).join()==='ベスト16,2回戦敗退,1回戦敗退,予選敗退','round grades are saved and sorted '+(r.error||''));
+r=pr('U010',{id:'TROUND00001',name:'回戦',date:'2016-05-01',format:'個人',teams:[{members:['U003'],grade:'予選敗退'},{members:['U004'],grade:'1回戦敗退'},{members:['U005'],grade:'2回戦敗退'},{members:['U006'],grade:'ベスト16'},{members:['U007'],grade:'準決勝敗退'},{members:['U008'],grade:'3位'}]});
+ok(r.ok && A('board',['TROUND00001']).data.record.teams.map(x=>x.grade).join()==='3位,準決勝敗退,ベスト16,2回戦敗退,1回戦敗退,予選敗退','round grades are saved and sorted '+(r.error||''));
 console.log('log rows',db.all('log').length, 'fails',fails);
 process.exit(fails?1:0);
