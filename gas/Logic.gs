@@ -247,9 +247,16 @@ function recordView_(db, t, me) {
       return { id: m.userId, name: userById[m.userId] ? userById[m.userId].name : m.userName };
     });
     var members = people.map(function (p) { return p.id ? p.name : p.name + '（サークル外）'; });
-    return { id: tm.id, label: tm.name || members.join('・'), named: !!tm.name, name: tm.name, members: members, people: people, grade: r.grade || '', rank: r.rank || '', note: r.note || '' };
+    return { id: tm.id, label: tm.name || members.join('・'), named: !!tm.name, name: tm.name, members: members, people: people, tm: tm, grade: r.grade || '', rank: r.rank || '', note: r.note || '' };
   });
-  teams.forEach(function (x) { x.order = sortKey(x); });
+  var past = isPast_(db, t), archive = past && isArchive_(db, t);
+  teams.forEach(function (x) {
+    x.order = sortKey(x);
+    var late = past && (archive || isLateTeam_(t, x.tm)); // 大会のあとに記録したチーム
+    x.mine = !!me && x.people.some(function (p) { return p.id === me.id; });
+    x.canEdit = late && !!me && (x.mine || canManageTournament_(me, t));
+    delete x.tm;
+  });
   teams.sort(function (a, b) { return sortKey(a) - sortKey(b) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0); });
   var missing = teams.filter(function (x) { return !x.grade; }).length;
   return {
@@ -307,32 +314,42 @@ function isArchive_(db, t) {
   return t.status === T_STATUS.DONE && !db.all('entries').some(function (e) { return e.tournamentId === t.id; });
 }
 
-/**
- * アプリを使う前の大会を、チーム・メンバー・成績ごとまとめて記録する。同じIDの記録があれば、その内容に直す。
- * （通信が切れて同じ内容がもう一度届いても、二重にならない）
- * data = { id, name, date, format, venue, organizer, teamCount, links, teams: [{ id, name, members: [メンバーID], guests: [名前], grade, rank, note }] }
- */
-function apiSavePastRecord(db, actorId, data) {
-  var actor = requireUser_(db, actorId);
-  data = data || {};
-  var old = data.id ? findById_(db, 'tournaments', data.id) : null;
-  if (old) {
-    if (!canManageTournament_(actor, old)) fail_('この記録を直せるのは、登録した人と管理者だけです。');
-    if (!isArchive_(db, old)) fail_('この大会はここでは直せません。大会のページから直してください。');
-  }
+/** 大会が終わったあとに足したチームか（ボードで募集したチームと違い、本人たちが直せる） */
+function isLateTeam_(t, team) { return !!t.date && String(team.createdAt || '').slice(0, 10) > t.date; }
 
-  // 先に全部確かめてから書き込む
-  var solo = data.format === FORMAT.SOLO, max = solo ? 1 : data.format === FORMAT.PAIR ? 2 : 5;
-  var unitName = solo ? '人' : data.format === FORMAT.PAIR ? 'ペア' : 'チーム';
-  var seenUser = {}, seenName = {}, oldTeams = {};
-  if (old) confirmedTeams_(db, old.id).forEach(function (tm) { oldTeams[tm.id] = tm; });
-  var teams = (data.teams || []).map(function (x, i) {
-    var pos = (i + 1) + (solo ? '人目' : unitName + '目');
+function canEditPastTeam_(db, actor, t, team) {
+  if (!actor || !(isArchive_(db, t) || isLateTeam_(t, team))) return false;
+  return canManageTournament_(actor, t) || isMemberOf_(db, team.id, actor.id);
+}
+
+/**
+ * 終わった大会のチームをまとめて確かめる。list に入っていない今のチームは others として残す。
+ * t = { id（新しい大会なら空）, format }
+ */
+function checkPastTeams_(db, t, list, removed) {
+  var solo = t.format === FORMAT.SOLO, max = pastMax_(t), unitName = countUnit_(t);
+  var skip = {}, seenUser = {}, seenName = {}, others = [], oldById = {}, rankOf = {};
+  (list || []).forEach(function (x) { if (x.id) skip[x.id] = true; });
+  (removed || []).forEach(function (id) { skip[id] = true; });
+  if (t.id) {
+    db.all('results').forEach(function (r) { if (r.tournamentId === t.id && r.grade) rankOf[r.teamId] = r.rank; });
+    db.all('teams').forEach(function (tm) {
+      if (tm.tournamentId !== t.id || tm.status === TEAM_STATUS.CANCEL) return;
+      oldById[tm.id] = tm;
+      if (skip[tm.id]) return;
+      var label = teamLabel_(db, tm), members = joinedMembers_(db, tm.id);
+      members.forEach(function (m) { if (!isGuest_(m)) seenUser[m.userId] = 'もう「' + label + '」に入っています。'; });
+      if (!solo && tm.name) seenName[tm.name] = true;
+      if (tm.status === TEAM_STATUS.DONE) others.push({ label: label, rank: rankOf[tm.id] || '', size: members.length });
+    });
+  }
+  var teams = (list || []).map(function (x, i) {
+    var pos = list.length > 1 ? (i + 1) + (solo ? '人目' : unitName + '目') + 'の' : '';
     var people = (x.members || []).map(function (uid) {
       var u = findById_(db, 'users', uid);
       if (!u) fail_('メンバーが見つかりません。画面を最新にしてからやり直してください。');
-      if (seenUser[uid]) fail_(u.name + 'さんが2回入っています。');
-      seenUser[uid] = true;
+      if (seenUser[uid]) fail_(u.name + 'さんは' + seenUser[uid]);
+      seenUser[uid] = '2回入っています。';
       return { userId: u.id, userName: u.name, guest: '' };
     });
     var guestSeen = {};
@@ -344,20 +361,68 @@ function apiSavePastRecord(db, actorId, data) {
       guestSeen[normName_(name)] = true;
       people.push({ userId: '', userName: name, guest: 'TRUE' });
     });
-    if (!people.length) fail_(pos + 'の' + (solo ? '名前' : 'メンバー') + 'を入れてください。');
-    if (people.length > max) fail_(pos + 'の人数が多すぎます（' + max + '人まで）。');
+    if (!people.length) fail_(pos + (solo ? '名前' : 'メンバー') + 'を入れてください。');
+    if (people.length > max) fail_(pos + '人数が多すぎます（' + max + '人まで）。');
     var teamName = solo ? people[0].userName : cleanText_(x.name, 100);
     if (teamName.length > 30) fail_('チーム名は30文字までにしてください。');
     if (!solo && teamName) {
-      if (seenName[teamName]) fail_('同じ名前の' + unitName + 'が2つあります。');
+      if (seenName[teamName]) fail_('「' + teamName + '」という名前の' + unitName + 'がもうあります。');
       seenName[teamName] = true;
     }
     var label = teamName || people.map(function (p) { return p.userName; }).join('・');
     return { id: x.id, name: teamName, label: label, people: people, result: resultFields_(x, label) };
   });
-  if (!teams.length) fail_('出た' + (solo ? '人' : unitName) + 'を1つ以上入れてください。');
+  return { teams: teams, others: others, oldById: oldById };
+}
 
-  var sizes = teams.map(function (x) { return x.people.length; });
+/** checkPastTeams_ を通った1チームを書き込む。変わっていない行は書かない */
+function writePastTeam_(db, actor, tid, x, was) {
+  var teamId;
+  if (was) {
+    teamId = was.id;
+    if (was.name !== x.name) db.update('teams', teamId, { name: x.name });
+  } else {
+    teamId = pickId_(db, 'teams', x.id, 'TM');
+    db.insert('teams', { id: teamId, tournamentId: tid, name: x.name, leaderId: x.people[0].userId, status: TEAM_STATUS.DONE, createdAt: db.now(), confirmedAt: db.now() });
+  }
+  var key = function (p) { return isGuest_(p) ? 'g:' + normName_(p.userName) : 'u:' + p.userId; };
+  var want = {}, have = {};
+  x.people.forEach(function (p) { want[key(p)] = true; });
+  joinedMembers_(db, teamId).forEach(function (m) {
+    if (want[key(m)]) have[key(m)] = true;
+    else db.update('team_members', m.id, { status: M_STATUS.LEFT });
+  });
+  x.people.forEach(function (p) {
+    if (!have[key(p)]) db.insert('team_members', { id: db.newId('M'), teamId: teamId, tournamentId: tid, userId: p.userId, userName: p.userName, status: M_STATUS.JOINED, createdAt: db.now(), guest: p.guest });
+  });
+  var current = null;
+  db.all('results').forEach(function (r) { if (r.teamId === teamId) current = r; });
+  writeResult_(db, actor, tid, teamId, x.result, current);
+  return teamId;
+}
+
+/**
+ * アプリを使う前の大会を、チーム・メンバー・成績ごとまとめて記録する。同じIDの記録があれば、その内容に直す。
+ * （通信が切れて同じ内容がもう一度届いても、二重にならない）
+ * data = { id, name, date, format, venue, organizer, teamCount, links, teams: [{ id, name, members: [メンバーID], guests: [名前], grade, rank, note }], removed: [チームID] }
+ * 直すときは、変えたチームだけを teams に、消したチームを removed に入れる。どちらにもないチームはそのまま残す
+ * （直している間にほかの人が足したチームを消さないため）。
+ */
+function apiSavePastRecord(db, actorId, data) {
+  var actor = requireUser_(db, actorId);
+  data = data || {};
+  var old = data.id ? findById_(db, 'tournaments', data.id) : null;
+  if (old) {
+    if (!canManageTournament_(actor, old)) fail_('この記録を直せるのは、登録した人と管理者だけです。');
+    if (!isArchive_(db, old)) fail_('この大会はここでは直せません。大会のページから直してください。');
+  }
+
+  // 先に全部確かめてから書き込む
+  var c = checkPastTeams_(db, { id: old ? old.id : '', format: data.format }, data.teams, data.removed);
+  var sizes = c.teams.map(function (x) { return x.people.length; }).concat(c.others.map(function (x) { return x.size; }));
+  if (!sizes.length) fail_('出た' + countUnit_(data) + 'を1つ以上入れてください。');
+  if (data.format === FORMAT.SOLO && Math.max.apply(null, sizes) > 1) fail_('2人以上のチームがあるので、個人戦にはできません。');
+  if (data.format === FORMAT.PAIR && Math.max.apply(null, sizes) > 2) fail_('3人以上のチームがあるので、ペア戦にはできません。');
   var f = tournamentFields_({
     name: cleanText_(data.name, 100), date: data.date, format: data.format, venue: cleanText_(data.venue, 60), organizer: cleanText_(data.organizer, 60),
     links: data.links || [], min: Math.min.apply(null, sizes), max: Math.max.apply(null, sizes)
@@ -366,9 +431,9 @@ function apiSavePastRecord(db, actorId, data) {
   var dup = db.all('tournaments').some(function (t) {
     return t.status !== T_STATUS.CANCEL && t.date === f.date && normName_(t.name) === normName_(f.name) && !(old && t.id === old.id);
   });
-  if (dup) fail_('同じ日に「' + f.name + '」がもうあります。そちらの大会のページから成績を入れてください。');
+  if (dup) fail_('同じ日に「' + f.name + '」がもうあります。その大会のページから、自分のチームを足してください。');
   f.teamCount = wholeNumber_(data.teamCount, countName_(f), 9999);
-  checkCount_(f, Number(f.teamCount), teams.map(function (x) { return { label: x.label, rank: x.result.rank }; }));
+  checkCount_(f, Number(f.teamCount), c.others.concat(c.teams.map(function (x) { return { label: x.label, rank: x.result.rank }; })));
 
   var tid = old ? old.id : pickId_(db, 'tournaments', data.id, 'T');
   if (old) db.update('tournaments', tid, f);
@@ -376,35 +441,41 @@ function apiSavePastRecord(db, actorId, data) {
     f.id = tid; f.status = T_STATUS.DONE; f.createdAt = db.now(); f.createdBy = actor.id;
     db.insert('tournaments', f);
   }
-  var current = {}, kept = {};
-  db.all('results').forEach(function (r) { if (r.tournamentId === tid) current[r.teamId] = r; });
-  teams.forEach(function (x) {
-    var was = x.id && oldTeams[x.id], teamId;
-    if (was) {
-      teamId = was.id;
-      if (was.name !== x.name) db.update('teams', teamId, { name: x.name });
-    } else {
-      teamId = pickId_(db, 'teams', x.id, 'TM');
-      db.insert('teams', { id: teamId, tournamentId: tid, name: x.name, leaderId: x.people[0].userId, status: TEAM_STATUS.DONE, createdAt: db.now(), confirmedAt: db.now() });
-    }
-    kept[teamId] = true;
-    var key = function (p) { return isGuest_(p) ? 'g:' + normName_(p.userName) : 'u:' + p.userId; };
-    var want = {}, have = {};
-    x.people.forEach(function (p) { want[key(p)] = true; });
-    joinedMembers_(db, teamId).forEach(function (m) {
-      if (want[key(m)]) have[key(m)] = true;
-      else db.update('team_members', m.id, { status: M_STATUS.LEFT });
-    });
-    x.people.forEach(function (p) {
-      if (!have[key(p)]) db.insert('team_members', { id: db.newId('M'), teamId: teamId, tournamentId: tid, userId: p.userId, userName: p.userName, status: M_STATUS.JOINED, createdAt: db.now(), guest: p.guest });
-    });
-    writeResult_(db, actor, tid, teamId, x.result, current[teamId]);
-  });
+  c.teams.forEach(function (x) { writePastTeam_(db, actor, tid, x, c.oldById[x.id]); });
   // 消されたチームは取消にする（行は消さない）
-  Object.keys(oldTeams).forEach(function (id) { if (!kept[id]) db.update('teams', id, { status: TEAM_STATUS.CANCEL }); });
-  log_(db, actor, old ? '過去の大会を修正' : '過去の大会を記録', f.name + '（' + f.date + '・' + f.format + '）' + teams.map(function (x) { return x.label; }).join('、'));
+  (data.removed || []).forEach(function (id) { if (c.oldById[id]) db.update('teams', id, { status: TEAM_STATUS.CANCEL }); });
+  log_(db, actor, old ? '過去の大会を修正' : '過去の大会を記録', f.name + '（' + f.date + '・' + f.format + '）' + c.teams.map(function (x) { return x.label; }).join('、'));
   return { tournamentId: tid };
 }
+
+/**
+ * すでにある終わった大会に、チームを1つ足す（誰でもできる）。同じIDのチームがあれば、その内容に直す（本人たち・大会を登録した人・管理者）。
+ * data = { teamCount（変えたときだけ）, team: { id, name, members, guests, grade, rank, note } }
+ */
+function apiSavePastTeam(db, actorId, tid, data) {
+  var actor = requireUser_(db, actorId);
+  var t = requireTournament_(db, tid);
+  var x = (data && data.team) || {};
+  if (t.status === T_STATUS.CANCEL) fail_('取り消された大会には記録を足せません。');
+  if (!isPast_(db, t)) fail_('記録を足せるのは、終わった大会だけです。');
+  var was = x.id ? findById_(db, 'teams', x.id) : null;
+  if (was) {
+    if (was.tournamentId !== tid || was.status !== TEAM_STATUS.DONE) fail_('チームが見つかりません。画面を最新にしてからやり直してください。');
+    if (!canEditPastTeam_(db, actor, t, was)) fail_('このチームを直せるのは、チームのメンバー・大会を登録した人・管理者だけです。');
+  }
+  var c = checkPastTeams_(db, t, [x], []);
+  var patch = {};
+  if (data.teamCount !== undefined) patch.teamCount = wholeNumber_(data.teamCount, countName_(t), 9999);
+  var count = Number(patch.teamCount !== undefined ? patch.teamCount : t.teamCount) || 0;
+  checkCount_(t, count, c.others.concat([{ label: c.teams[0].label, rank: c.teams[0].result.rank }]));
+
+  var teamId = writePastTeam_(db, actor, tid, c.teams[0], was);
+  if (patch.teamCount !== undefined) db.update('tournaments', tid, patch);
+  log_(db, actor, was ? '過去のチームを修正' : '過去の大会にチームを追加', t.name + '：' + c.teams[0].label);
+  return { teamId: teamId };
+}
+
+function pastMax_(t) { return t.format === FORMAT.SOLO ? 1 : t.format === FORMAT.PAIR ? 2 : 5; }
 
 /**
  * 成績を保存する。data = { teamCount, links: [{name, url}], results: [{teamId, grade, rank, note}] }
@@ -534,7 +605,7 @@ function apiBoard(db, tid, userId) {
     tournament: {
       id: t.id, name: t.name, date: t.date, organizer: t.organizer, venue: t.venue, format: t.format,
       min: t.min, max: t.max, answerDeadline: t.answerDeadline, teamDeadline: t.teamDeadline, status: t.status,
-      createdByName: userById[t.createdBy] ? userById[t.createdBy].name : '', canManage: canManageTournament_(me, t), archive: isArchive_(db, t),
+      createdByName: userById[t.createdBy] ? userById[t.createdBy].name : '', canManage: canManageTournament_(me, t), archive: isArchive_(db, t), isPast: isPast_(db, t),
       links: parseLinks_(t.links)
     },
     record: recordView_(db, t, me),

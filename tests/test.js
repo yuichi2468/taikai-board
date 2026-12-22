@@ -125,12 +125,26 @@ r=pr('U010',base1); b=A('board',['TOLD0000001','U010']).data; ok(r.ok && b.tourn
 let cnt=()=>['tournaments','teams','team_members','results'].map(t=>db.all(t).length).join(); let c0=cnt();
 r=pr('U010',base1); ok(r.ok && cnt()===c0,'same record resent does not duplicate');
 r=pr('U011',base1); ok(!r.ok,'others cannot edit the record');
-let e1=copy(base1); e1.name='春の大会2'; e1.teams=[Object.assign(e1.teams[0],{members:['U003','U007'],grade:'優勝'}),{id:'TMOLD000003',name:'新',members:['U004'],guests:[],grade:''}];
+let e1=copy(base1); e1.removed=['TMOLD000002']; e1.name='春の大会2'; e1.teams=[Object.assign(e1.teams[0],{members:['U003','U007'],grade:'優勝'}),{id:'TMOLD000003',name:'新',members:['U004'],guests:[],grade:''}];
 r=pr('U010',e1); b=A('board',['TOLD0000001','U010']).data; ok(r.ok && b.tournament.name==='春の大会2' && b.record.teams.map(x=>x.people.map(p=>p.name).join('+')).join('|')==='鈴木+卒業生+渡辺|高橋' && b.record.teams[0].grade==='優勝' && b.record.missing===1,'edit past record '+JSON.stringify(b.record.teams.map(x=>x.members)));
 const bad=(f,msg)=>{const x=copy(base1); x.id='TOLD0000009'; x.name='別'; f(x); const n=cnt(); const q=pr('U010',x); ok(!q.ok && cnt()===n,msg+': '+q.error);};
 bad(x=>{x.teams[1].members=['U003']},'same person twice'); bad(x=>{x.teams=[]},'no teams'); bad(x=>{x.teams[1].members=[]},'empty team'); bad(x=>{x.date='2099-01-01'},'future date');
 bad(x=>{x.teams[1].rank='11'},'rank over count'); bad(x=>{x.name='春の大会2'},'same name and date'); bad(x=>{x.format='ペア'},'pair with 3'); bad(x=>{x.name=''},'no name'); bad(x=>{x.links=[{name:'x',url:'ftp://a'}]},'bad link'); bad(x=>{x.teams[1].name='昔のチーム'},'same team name');
 r=pr('U001',Object.assign(copy(base1),{id:'TPAST00001'})); ok(!r.ok,'normal tournament cannot be overwritten');
 r=pr('U010',{id:'TOLD0000005',name:'個人戦',date:'2018-04-01',format:'個人',teams:[{members:['U003'],grade:'優勝'},{guests:['OB']}]}); b=A('board',['TOLD0000005']).data; ok(r.ok && b.record.teams[0].label==='鈴木','solo past record '+(r.error||''));
+
+// すでにある過去の大会に各自が足す
+const pt=(u,t,x)=>A('savePastTeam',[u,t,x]);
+r=pt('U012','TOLD0000001',{team:{id:'TMADD000001',name:'後から',members:['U012'],guests:['山本'],grade:'ベスト4'}}); b=A('board',['TOLD0000001','U012']).data; ok(r.ok && b.tournament.archive && b.record.teams.length===3 && b.record.teams.find(x=>x.id==='TMADD000001').canEdit,'anyone adds own team '+(r.error||''));
+c0=cnt(); r=pt('U012','TOLD0000001',{team:{id:'TMADD000001',name:'後から',members:['U012'],guests:['山本'],grade:'ベスト4'}}); ok(r.ok && cnt()===c0,'resend does not duplicate');
+r=pt('U013','TOLD0000001',{team:{id:'TMADD000001',name:'乗っ取り',members:['U013'],grade:'優勝'}}); ok(!r.ok,'others cannot edit the added team');
+r=pt('U013','TOLD0000001',{team:{id:'TMADD000002',members:['U013','U012']}}); ok(!r.ok && /もう「後から」/.test(r.error),'member of another team blocked: '+r.error);
+r=pt('U013','TOLD0000001',{team:{id:'TMADD000002',members:['U013'],grade:'その他',rank:'11'}}); ok(!r.ok,'rank over count');
+r=pt('U013','T001',{team:{members:['U013']}}); ok(!r.ok && /終わった/.test(r.error),'future tournament blocked: '+r.error);
+r=pr('U010',Object.assign(copy(e1),{removed:[],teams:[]})); ok(r.ok && A('board',['TOLD0000001']).data.record.teams.length===3,'editing keeps teams others added');
+r=pr('U010',Object.assign(copy(e1),{removed:['TMOLD000001','TMOLD000003','TMADD000001'],teams:[]})); ok(!r.ok,'cannot remove every team');
+db.update('teams',p1,{createdAt:'2020-04-20 10:00:00'}); // 大会の前にボードで作ったチーム
+r=pt('U014','TPAST00001',{team:{id:'TMADD000003',name:'丙',members:['U014'],grade:'棄権'}}); b=A('board',['TPAST00001','U014']).data; ok(r.ok && !b.tournament.archive && b.record.teams.find(x=>x.id==='TMADD000003').canEdit,'add to a normal past tournament');
+r=pt('U006','TPAST00001',{team:{id:p1,name:'甲',members:['U006']}}); ok(!r.ok,'board team stays fixed afterwards');
 console.log('log rows',db.all('log').length, 'fails',fails);
 process.exit(fails?1:0);
