@@ -13,9 +13,29 @@ function SheetDb(ss) {
 
 SheetDb.prototype.sheet_ = function (table) {
   var sh = this.ss.getSheetByName(SHEET_NAMES[table]);
+  // 「成績」はあとから増えたシート。なければここで作る（初期設定をやり直さなくても動くように）
+  if (!sh && table === 'results') sh = createSheet_(this.ss, table);
   if (!sh) throw new AppError('シート「' + SHEET_NAMES[table] + '」がありません。メニューの「大会ボード」→「初期設定」を実行してください。');
   return sh;
 };
+
+/** 見出しだけのシートを作る。同時に開いた人が先に作っていたら、それを使う */
+function createSheet_(ss, table) {
+  var name = SHEET_NAMES[table], sh;
+  try { sh = ss.insertSheet(name, ss.getSheets().length); } catch (e) {
+    sh = ss.getSheetByName(name);
+    if (!sh) throw e;
+  }
+  if (sh.getLastRow() === 0) formatSheet_(sh, table);
+  return sh;
+}
+
+function formatSheet_(sh, table) {
+  var labels = SCHEMA[table].map(function (c) { return c[1]; });
+  sh.getRange(1, 1, 1, labels.length).setValues([labels]).setFontWeight('bold').setBackground('#eef2f7');
+  sh.setFrozenRows(1);
+  sh.getRange(1, 1, sh.getMaxRows(), labels.length).setNumberFormat('@');
+}
 
 SheetDb.prototype.load_ = function (table) {
   if (this.cache[table]) return this.cache[table];
@@ -29,6 +49,7 @@ SheetDb.prototype.load_ = function (table) {
   var missing = SCHEMA[table].filter(function (c) { return have.indexOf(c[1]) < 0; }).map(function (c) { return c[1]; });
   if (missing.length && header.length) {
     sh.getRange(1, header.length + 1, 1, missing.length).setValues([missing]).setFontWeight('bold').setBackground('#eef2f7');
+    sh.getRange(1, header.length + 1, sh.getMaxRows(), missing.length).setNumberFormat('@');
     header = header.concat(missing);
   }
   var cols = header.map(function (h) { return labelToKey[String(h).trim()] || null; });
@@ -134,7 +155,7 @@ var WRITE_APIS = {
   renameTeam: apiRenameTeam, setTeamConfirmed: apiSetTeamConfirmed,
   createTournament: apiCreateTournament, setTournamentStatus: apiSetTournamentStatus,
   registerUser: apiRegisterUser, reviewUser: apiReviewUser,
-  updateTournament: apiUpdateTournament, addGuest: apiAddGuest
+  updateTournament: apiUpdateTournament, addGuest: apiAddGuest, saveResults: apiSaveResults
 };
 
 /**
@@ -189,12 +210,7 @@ function setup() {
     var name = SHEET_NAMES[table];
     var sh = ss.getSheetByName(name);
     if (!sh) { sh = ss.insertSheet(name); created.push(name); }
-    var labels = SCHEMA[table].map(function (c) { return c[1]; });
-    if (sh.getLastRow() === 0) {
-      sh.getRange(1, 1, 1, labels.length).setValues([labels]).setFontWeight('bold').setBackground('#eef2f7');
-      sh.setFrozenRows(1);
-      sh.getRange(1, 1, sh.getMaxRows(), labels.length).setNumberFormat('@');
-    }
+    if (sh.getLastRow() === 0) formatSheet_(sh, table);
   });
   ['シート1', 'Sheet1'].forEach(function (n) {
     var s = ss.getSheetByName(n);
@@ -211,16 +227,16 @@ function setup() {
   ss.toast(msg, '大会ボード', 10); // alert はエディタから実行すると返事待ちで止まるため、消える通知にする
 }
 
-/** 試したあと本番に切り替えるとき用。大会・参加意思・チーム・所属・操作記録の中身を消します */
+/** 試したあと本番に切り替えるとき用。大会・参加意思・チーム・所属・成績・操作記録の中身を消します */
 function resetData() {
   var ui = null;
   try { ui = SpreadsheetApp.getUi(); } catch (e) {}
   if (ui) {
-    var res = ui.alert('大会データを空にします', '大会・参加意思・チーム・所属・操作記録の中身を消します（メンバーは残します）。元に戻せません。続けますか？', ui.ButtonSet.OK_CANCEL);
+    var res = ui.alert('大会データを空にします', '大会・参加意思・チーム・所属・成績・操作記録の中身を消します（メンバーは残します）。元に戻せません。続けますか？', ui.ButtonSet.OK_CANCEL);
     if (res !== ui.Button.OK) return;
   }
   var ss = SpreadsheetApp.getActive();
-  ['tournaments', 'entries', 'teams', 'team_members', 'log'].forEach(function (table) {
+  ['tournaments', 'entries', 'teams', 'team_members', 'results', 'log'].forEach(function (table) {
     var sh = ss.getSheetByName(SHEET_NAMES[table]);
     if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getMaxColumns()).clearContent();
   });
