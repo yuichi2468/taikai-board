@@ -9,6 +9,13 @@ var FORMAT = { SOLO: '個人', PAIR: 'ペア', TEAM: 'チーム' };
 var T_STATUS = { OPEN: '受付中', CLOSED: '締切', DONE: '終了', CANCEL: '取消' };
 var TEAM_STATUS = { OPEN: '募集中', DONE: '確定', CANCEL: '取消' };
 var M_STATUS = { JOINED: '参加', LEFT: '離脱' };
+/** 成績の選択肢。並びは画面の選択肢の順 */
+var GRADES = ['優勝', '準優勝', '3位', 'ベスト4', 'ベスト8', 'ベスト16', '決勝トーナメント進出', '予選敗退', '棄権', 'その他'];
+/** 選ぶだけで順位が決まる成績 */
+var GRADE_RANK = { '優勝': 1, '準優勝': 2, '3位': 3 };
+/** 順位の数字がないときの並び順 */
+var GRADE_SORT = { 'ベスト4': 4, 'ベスト8': 8, 'ベスト16': 16, '決勝トーナメント進出': 17, 'その他': 10000, '予選敗退': 10001, '棄権': 10002 };
+var MAX_LINKS = 3;
 var ROLE = { MEMBER: 'メンバー', ADMIN: '管理者' };
 
 /** シート構成。key はプログラム内の名前、label はシートの見出し */
@@ -21,7 +28,7 @@ var SCHEMA = {
     ['id', 'ID'], ['name', '大会名'], ['date', '開催日'], ['organizer', '主催'], ['venue', '会場'],
     ['format', '形式'], ['min', '最小人数'], ['max', '最大人数'],
     ['answerDeadline', '回答締切'], ['teamDeadline', 'チーム確定締切'], ['status', '状態'], ['createdAt', '作成日時'],
-    ['createdBy', '登録した人ID']
+    ['createdBy', '登録した人ID'], ['teamCount', '参加チーム数'], ['links', 'リンク']
   ],
   entries: [
     ['id', 'ID'], ['tournamentId', '大会ID'], ['userId', 'メンバーID'], ['userName', '名前（表示用）'],
@@ -35,13 +42,17 @@ var SCHEMA = {
     ['id', 'ID'], ['teamId', 'チームID'], ['tournamentId', '大会ID'], ['userId', 'メンバーID'],
     ['userName', '名前（表示用）'], ['status', '状態'], ['createdAt', '日時'], ['guest', 'サークル外']
   ],
+  results: [
+    ['id', 'ID'], ['tournamentId', '大会ID'], ['teamId', 'チームID'], ['grade', '成績'], ['rank', '順位'],
+    ['note', 'ひとこと'], ['updatedBy', '入力した人ID'], ['updatedAt', '更新日時']
+  ],
   log: [
     ['id', 'ID'], ['at', '日時'], ['userId', '操作した人ID'], ['userName', '操作した人'], ['action', '操作'], ['detail', '内容']
   ]
 };
 
 var SHEET_NAMES = {
-  users: 'メンバー', tournaments: '大会', entries: '参加意思', teams: 'チーム', team_members: '所属', log: '操作記録'
+  users: 'メンバー', tournaments: '大会', entries: '参加意思', teams: 'チーム', team_members: '所属', results: '成績', log: '操作記録'
 };
 
 /** 画面側が作ったIDを使う（保存前から同じIDで操作を続けられるように）。使えなければ新しく作る */
@@ -53,7 +64,7 @@ function pickId_(db, table, wanted, prefix) {
 /** 画面に渡す全データ（操作記録は除く） */
 function apiSnapshot(db) {
   var out = {};
-  ['users', 'tournaments', 'entries', 'teams', 'team_members'].forEach(function (t) {
+  ['users', 'tournaments', 'entries', 'teams', 'team_members', 'results'].forEach(function (t) {
     out[t] = db.all(t).map(function (r) { var o = {}; for (var k in r) o[k] = r[k]; return o; });
   });
   return out;
@@ -171,6 +182,148 @@ function sameDayWarning_(db, t, uid) {
   return names.length ? '同じ日（' + t.date + '）の「' + names.join('」「') + '」にも「出る」と回答しています。' : '';
 }
 
+// ───────────── 大会のリンクと成績 ─────────────
+
+/** 入力された文字を1行に整える。先頭の「=」はスプレッドシートで数式になるので取る */
+function cleanText_(s, max) {
+  return String(s == null ? '' : s).replace(/[\u0000-\u001f]+/g, ' ').trim().replace(/^[=\s]+/, '').slice(0, max);
+}
+
+/** シートの「リンク」欄（1行に1つ「名前 URL」）を読む。http(s) 以外は無視する */
+function parseLinks_(text) {
+  var out = [];
+  String(text || '').split(/\n/).forEach(function (line) {
+    var m = line.trim().match(/^(.*?)\s*(https?:\/\/\S+)$/i);
+    if (m && out.length < MAX_LINKS) out.push({ name: m[1], url: m[2] });
+  });
+  return out;
+}
+
+/** 画面から来たリンクを確かめて、シートに入れる形にする */
+function linksText_(links) {
+  var rows = (links || []).map(function (l) {
+    return { name: cleanText_(l && l.name, 30), url: String(l && l.url || '').trim() };
+  }).filter(function (l) { return l.name || l.url; });
+  if (rows.length > MAX_LINKS) fail_('リンクは' + MAX_LINKS + 'つまでです。');
+  return rows.map(function (l) {
+    if (!l.url) fail_('リンク「' + l.name + '」のURLを入れてください。');
+    if (!/^https?:\/\/[^\s\/]+\S*$/i.test(l.url)) fail_('リンクは「https://」から始まるURLを貼ってください。');
+    if (l.url.length > 1000) fail_('リンクのURLが長すぎます。');
+    if (/https?:\/\//i.test(l.name)) fail_('リンクの名前の欄にURLが入っています。URLは右の欄に入れてください。');
+    return (l.name ? l.name + ' ' : '') + l.url;
+  }).join('\n');
+}
+
+function today_(db) { return String(db.now()).slice(0, 10); }
+
+/** 開催日を過ぎたか、「終了」にした大会 */
+function isPast_(db, t) { return t.status === T_STATUS.DONE || (!!t.date && t.date < today_(db)); }
+
+function confirmedTeams_(db, tid) {
+  return db.all('teams').filter(function (tm) { return tm.tournamentId === tid && tm.status === TEAM_STATUS.DONE; });
+}
+
+/** 成績を入れられるのは、確定チームで出た人・大会を登録した人・管理者 */
+function canRecord_(db, actor, t) {
+  if (!actor) return false;
+  if (canManageTournament_(actor, t)) return true;
+  return confirmedTeams_(db, t.id).some(function (tm) { return isMemberOf_(db, tm.id, actor.id); });
+}
+
+/** 開催日の当日から入れられる */
+function recordStarted_(db, t) { return t.status === T_STATUS.DONE || (!!t.date && t.date <= today_(db)); }
+
+/** 画面に出す成績。確定チームごとに1件で、よい成績から並べる（まだ入っていないチームは最後） */
+function recordView_(db, t, me) {
+  var byTeam = {};
+  db.all('results').forEach(function (r) { if (r.tournamentId === t.id && r.grade) byTeam[r.teamId] = r; });
+  var userById = {};
+  db.all('users').forEach(function (u) { userById[u.id] = u; });
+  var sortKey = function (x) { return !x.grade ? 99999 : Number(x.rank) || GRADE_SORT[x.grade] || 10000; };
+  var teams = confirmedTeams_(db, t.id).map(function (tm) {
+    var r = byTeam[tm.id] || {};
+    var members = joinedMembers_(db, tm.id).map(function (m) {
+      if (isGuest_(m)) return m.userName + '（サークル外）';
+      return userById[m.userId] ? userById[m.userId].name : m.userName;
+    });
+    return { id: tm.id, label: tm.name || members.join('・'), named: !!tm.name, members: members, grade: r.grade || '', rank: r.rank || '', note: r.note || '' };
+  });
+  teams.sort(function (a, b) { return sortKey(a) - sortKey(b) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0); });
+  var missing = teams.filter(function (x) { return !x.grade; }).length;
+  return {
+    teams: teams, missing: missing, recorded: teams.length - missing,
+    openTeams: t.status === T_STATUS.DONE ? 0 : db.all('teams').filter(function (tm) { return tm.tournamentId === t.id && tm.status === TEAM_STATUS.OPEN; }).length,
+    teamCount: t.teamCount || '', canRecord: recordStarted_(db, t) && canRecord_(db, me, t)
+  };
+}
+
+function countUnit_(t) { return t.format === FORMAT.SOLO ? '人' : t.format === FORMAT.PAIR ? 'ペア' : 'チーム'; }
+
+/** 1以上の整数か空文字にそろえる（全角数字も読む） */
+function wholeNumber_(v, label, max) {
+  var s = String(v == null ? '' : v).replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }).trim();
+  if (s === '') return '';
+  if (!/^\d+$/.test(s) || Number(s) < 1 || Number(s) > max) fail_(label + 'は1〜' + max + 'の数字で入れてください。');
+  return String(Number(s));
+}
+
+/**
+ * 成績を保存する。data = { teamCount, links: [{name, url}], results: [{teamId, grade, rank, note}] }
+ * 渡されなかった項目とチームはそのまま残す（同時に入力した人の内容を消さないため）。成績を空にして渡すと取り消し。
+ */
+function apiSaveResults(db, actorId, tid, data) {
+  var actor = requireUser_(db, actorId);
+  var t = requireTournament_(db, tid);
+  data = data || {};
+  if (t.status === T_STATUS.CANCEL) fail_('取り消された大会には成績を入れられません。');
+  if (!canRecord_(db, actor, t)) fail_('成績を入れられるのは、この大会に出た人・大会を登録した人・管理者だけです。');
+  if (!recordStarted_(db, t)) fail_('成績は開催日の当日から入れられます。');
+
+  var teams = confirmedTeams_(db, tid), teamById = {}, current = {};
+  teams.forEach(function (tm) { teamById[tm.id] = tm; });
+  db.all('results').forEach(function (r) { if (r.tournamentId === tid) current[r.teamId] = r; });
+
+  // 先に全部確かめてから書き込む
+  var unit = countUnit_(t), patch = {};
+  if (data.teamCount !== undefined) patch.teamCount = wholeNumber_(data.teamCount, '参加' + (t.format === FORMAT.SOLO ? '人数' : unit + '数'), 9999);
+  if (data.links !== undefined) patch.links = linksText_(data.links);
+  var count = Number(patch.teamCount !== undefined ? patch.teamCount : t.teamCount) || 0;
+  if (count && count < teams.length) fail_('参加' + (t.format === FORMAT.SOLO ? '人数' : unit + '数') + 'が、サークルから出た数（' + teams.length + unit + '）より少なくなっています。');
+
+  var after = {}, writes = [];
+  teams.forEach(function (tm) { var c = current[tm.id]; after[tm.id] = { grade: c ? c.grade : '', rank: c ? c.rank : '' }; });
+  (data.results || []).forEach(function (r) {
+    var tm = teamById[r.teamId];
+    if (!tm) fail_('成績を入れられるのは、確定したチームだけです。画面を最新にしてからやり直してください。');
+    var label = teamLabel_(db, tm);
+    var grade = String(r.grade || ''), note = cleanText_(r.note, 100);
+    var rank = wholeNumber_(r.rank, '「' + label + '」の順位', 9999);
+    if (grade && GRADES.indexOf(grade) < 0) fail_('成績の種類が正しくありません。');
+    if (!grade && (rank || note)) fail_('「' + label + '」の成績を選んでください。');
+    if (GRADE_RANK[grade]) rank = String(GRADE_RANK[grade]);
+    after[tm.id] = { grade: grade, rank: rank };
+    writes.push({ teamId: tm.id, label: label, grade: grade, rank: rank, note: note });
+  });
+  teams.forEach(function (tm) {
+    if (count && Number(after[tm.id].rank) > count) fail_('「' + teamLabel_(db, tm) + '」の順位（' + after[tm.id].rank + '位）が、参加' + (t.format === FORMAT.SOLO ? '人数' : unit + '数') + '（' + count + unit + '）より大きくなっています。');
+  });
+
+  writes.forEach(function (w) {
+    var row = { grade: w.grade, rank: w.rank, note: w.note, updatedBy: actor.id, updatedAt: db.now() };
+    if (current[w.teamId]) db.update('results', current[w.teamId].id, row);
+    else if (w.grade) { row.id = db.newId('R'); row.tournamentId = tid; row.teamId = w.teamId; db.insert('results', row); }
+  });
+
+  // 全チームの成績がそろい、募集中のチームも残っていなければ「終了」にする（メンバーが固定される）
+  var hasOpen = db.all('teams').some(function (tm) { return tm.tournamentId === tid && tm.status === TEAM_STATUS.OPEN; });
+  var complete = teams.length > 0 && !hasOpen && teams.every(function (tm) { return after[tm.id].grade; });
+  var ended = complete && t.status !== T_STATUS.DONE;
+  if (ended) patch.status = T_STATUS.DONE;
+  if (Object.keys(patch).length) db.update('tournaments', tid, patch);
+  log_(db, actor, '成績を記録', t.name + '：' + (writes.map(function (w) { return w.label + ' ' + (w.grade || '（取り消し）') + (w.rank ? ' ' + w.rank + '位' : ''); }).join('、') || '参加数・リンク'));
+  return { ended: ended };
+}
+
 // ───────────── 読み取り ─────────────
 
 function apiBootstrap(db, userId) {
@@ -191,7 +344,8 @@ function apiBootstrap(db, userId) {
       id: t.id, name: t.name, date: t.date, venue: t.venue, organizer: t.organizer, format: t.format,
       status: t.status, answerDeadline: t.answerDeadline, teamDeadline: t.teamDeadline,
       createdBy: t.createdBy || '', yes: yes, unanswered: Math.max(0, activeCount - answered), myIntent: myIntent,
-      myTeam: myTeam ? { name: teamLabel_(db, myTeam.team), status: myTeam.team.status } : null
+      myTeam: myTeam ? { name: teamLabel_(db, myTeam.team), status: myTeam.team.status } : null,
+      isPast: isPast_(db, t), links: parseLinks_(t.links), record: isPast_(db, t) ? recordView_(db, t, me) : null
     };
   });
   tournaments.sort(function (a, b) {
@@ -252,8 +406,10 @@ function apiBoard(db, tid, userId) {
     tournament: {
       id: t.id, name: t.name, date: t.date, organizer: t.organizer, venue: t.venue, format: t.format,
       min: t.min, max: t.max, answerDeadline: t.answerDeadline, teamDeadline: t.teamDeadline, status: t.status,
-      createdByName: userById[t.createdBy] ? userById[t.createdBy].name : '', canManage: canManageTournament_(me, t)
+      createdByName: userById[t.createdBy] ? userById[t.createdBy].name : '', canManage: canManageTournament_(me, t),
+      links: parseLinks_(t.links)
     },
+    record: recordView_(db, t, me),
     counts: {
       yes: yesCount, maybe: groups.maybe.length, no: groups.no.length, unanswered: groups.unanswered.length,
       confirmedTeams: teamViews.filter(function (x) { return x.status === TEAM_STATUS.DONE; }).length,
@@ -464,10 +620,12 @@ function tournamentFields_(data) {
     min = Number(data.min); max = Number(data.max);
     if (!(min >= 1 && min <= 5 && max >= min && max <= 5)) fail_('人数は1〜5人で、最小 ≦ 最大にしてください。');
   } else fail_('形式を選んでください。');
-  return {
+  var f = {
     name: name, date: date, organizer: String(data.organizer || '').slice(0, 60), venue: String(data.venue || '').slice(0, 60),
     format: format, min: min, max: max, answerDeadline: String(data.answerDeadline || ''), teamDeadline: String(data.teamDeadline || '')
   };
+  if (data.links !== undefined) f.links = linksText_(data.links);
+  return f;
 }
 
 /** 大会の登録はメンバーなら誰でもできる */

@@ -83,5 +83,36 @@ r=A('saveEntry',['UNEW0000001','T001','出る','']); ok(r.ok,'new user can answe
 r=A('reviewUser',['U005','UNEW0000001',true]); ok(!r.ok,'non-admin cannot review');
 r=A('registerUser',['いたずら','UNEW0000004']); r=A('reviewUser',['U001','UNEW0000004',false]); ok(r.ok && !A('bootstrap',['U001']).data.users.some(u=>u.name==='いたずら'),'reject hides user');
 r=A('reviewUser',['U001','UNEW0000001',true]); ok(r.ok && A('bootstrap',['U001']).data.pendingUsers.length===0,'approve clears pending');
+
+// 大会の記録とリンク
+ctx.today=db.now().slice(0,10);
+const past='2020-05-01';
+r=A('createTournament',['U005',{name:'過去の大会',date:past,format:'チーム',min:2,max:3,id:'TPAST00001',links:[{name:'対戦表',url:'https://docs.google.com/spreadsheets/d/abc'}]}]); ok(r.ok,'tournament with link');
+b=A('board',['TPAST00001','U005']).data; ok(b.tournament.links.length===1 && b.tournament.links[0].name==='対戦表' && b.tournament.links[0].url==='https://docs.google.com/spreadsheets/d/abc','link round trip');
+r=A('createTournament',['U005',{name:'x',date:past,format:'ペア',links:[{name:'a',url:'javascript:alert(1)'}]}]); ok(!r.ok && /https/.test(r.error),'non-http link blocked');
+r=A('createTournament',['U005',{name:'x',date:past,format:'ペア',links:[1,2,3,4].map(i=>({name:'n'+i,url:'https://e.com/'+i}))}]); ok(!r.ok,'max 3 links');
+ok(ctx.linksText_([{name:'=IMPORTXML(1)',url:'https://e.com/'}]).indexOf('=')!==0,'link name cannot start a formula');
+ok(ctx.linksText_([{name:'',url:'https://e.com/a'}])==='https://e.com/a','link without name');
+A('updateTournament',['U005','TPAST00001',{name:'過去の大会',date:past,format:'チーム',min:2,max:3}]); ok(A('board',['TPAST00001']).data.tournament.links.length===1,'update without links keeps them');
+let p1=A('createTeam',['U006','TPAST00001','甲']).data.teamId; A('addMember',['U006',p1,'U007']); A('setTeamConfirmed',['U006',p1,true]);
+let p2=A('createTeam',['U008','TPAST00001','乙']).data.teamId; A('addMember',['U008',p2,'U009']); 
+const save=(u,x)=>A('saveResults',[u,'TPAST00001',x]);
+ok(A('board',['TPAST00001','U006']).data.record.canRecord && !A('board',['TPAST00001','U010']).data.record.canRecord,'canRecord: participant yes, other no');
+r=save('U010',{results:[{teamId:p1,grade:'優勝'}]}); ok(!r.ok,'non-participant cannot record');
+r=save('U006',{results:[{teamId:p2,grade:'優勝'}]}); ok(!r.ok,'unconfirmed team cannot be recorded');
+r=save('U006',{teamCount:'３２',results:[{teamId:p1,grade:'準優勝',rank:'9',note:'惜しい'}]}); b=A('board',['TPAST00001','U006']).data;
+ok(r.ok && !r.data.ended && b.record.teamCount==='32' && b.record.teams[0].rank==='2' && b.record.teams[0].note==='惜しい','grade fixes rank, full-width count');
+A('setTeamConfirmed',['U008',p2,true]);
+r=save('U008',{results:[{teamId:p2,grade:'その他',rank:'33'}]}); ok(!r.ok && /大きく/.test(r.error),'rank over team count');
+r=save('U008',{results:[{teamId:p2,grade:'',rank:'5'}]}); ok(!r.ok && /選んで/.test(r.error),'rank needs grade');
+r=save('U008',{teamCount:'1'}); ok(!r.ok && /少なく/.test(r.error),'count under own teams');
+r=save('U008',{results:[{teamId:p2,grade:'予選敗退'}]}); b=A('board',['TPAST00001','U008']).data;
+ok(r.ok && r.data.ended && b.tournament.status==='終了' && b.record.missing===0 && b.record.teams.map(x=>x.label).join()==='甲,乙','complete -> ended, partial save keeps other team');
+r=save('U006',{results:[{teamId:p1,grade:'優勝'}]}); ok(r.ok && db.all('results').length===2,'can fix after ended, no duplicate row');
+r=save('U006',{results:[{teamId:p1,grade:''}]}); ok(r.ok && A('board',['TPAST00001']).data.record.missing===1,'can clear');
+r=A('saveResults',['U001','T001',{results:[]}]); ok(!r.ok && /当日/.test(r.error)===(A('board',['T001']).data.tournament.date>ctx.today),'future tournament cannot be recorded');
+let bp=A('bootstrap',['U006']).data.tournaments.find(x=>x.id==='TPAST00001'); ok(bp.isPast && bp.record.recorded===1,'bootstrap has record');
+// 「成績」がまだない古いデータでも開ける
+let old=JSON.parse(JSON.stringify(db.t)); delete old.results; ok(ctx.demoApi(new ctx.MemoryDb(old),'bootstrap',['U006']).ok,'old snapshot without results');
 console.log('log rows',db.all('log').length, 'fails',fails);
 process.exit(fails?1:0);
