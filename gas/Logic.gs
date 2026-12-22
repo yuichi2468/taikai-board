@@ -13,6 +13,12 @@ var M_STATUS = { JOINED: '参加', LEFT: '離脱' };
 var GRADES = ['優勝', '準優勝', '3位', 'ベスト4', '準決勝敗退', 'ベスト8', 'ベスト16', '決勝トーナメント進出', '2回戦敗退', '1回戦敗退', '予選敗退', '棄権', 'その他'];
 /** 選ぶだけで順位が決まる成績 */
 var GRADE_RANK = { '優勝': 1, '準優勝': 2, '3位': 3 };
+/** 上位（本戦）のほかに行われたトーナメント。空は上位（本戦） */
+var BRACKETS = ['中位', '下位'];
+/** トーナメントに進んでいない成績。中位・下位とは組み合わせない */
+var NO_BRACKET = ['予選敗退', '棄権'];
+/** 選ぶだけで決まる順位。中位・下位では、優勝でも大会全体の1位ではないので決めない */
+function fixedRank_(grade, bracket) { return bracket ? '' : GRADE_RANK[grade] || ''; }
 /** 順位の数字がないときの並び順 */
 var GRADE_SORT = { 'ベスト4': 4, '準決勝敗退': 4, 'ベスト8': 8, 'ベスト16': 16, '決勝トーナメント進出': 17, '2回戦敗退': 18, '1回戦敗退': 19, 'その他': 10000, '予選敗退': 10001, '棄権': 10002 };
 var MAX_LINKS = 3;
@@ -44,7 +50,7 @@ var SCHEMA = {
   ],
   results: [
     ['id', 'ID'], ['tournamentId', '大会ID'], ['teamId', 'チームID'], ['grade', '成績'], ['rank', '順位'],
-    ['note', 'ひとこと'], ['updatedBy', '入力した人ID'], ['updatedAt', '更新日時']
+    ['note', 'ひとこと'], ['updatedBy', '入力した人ID'], ['updatedAt', '更新日時'], ['bracket', 'トーナメント']
   ],
   log: [
     ['id', 'ID'], ['at', '日時'], ['userId', '操作した人ID'], ['userName', '操作した人'], ['action', '操作'], ['detail', '内容']
@@ -239,7 +245,13 @@ function recordView_(db, t, me) {
   db.all('results').forEach(function (r) { if (r.tournamentId === t.id && r.grade) byTeam[r.teamId] = r; });
   var userById = {};
   db.all('users').forEach(function (u) { userById[u.id] = u; });
-  var sortKey = function (x) { return !x.grade ? 99999 : Number(x.rank) || GRADE_SORT[x.grade] || 10000; };
+  var sortKey = function (x) {
+    if (!x.grade) return 99999;
+    var byGrade = GRADE_RANK[x.grade] || GRADE_SORT[x.grade] || 10000;
+    // 中位・下位は、上位（本戦）の成績の後、予選敗退の前に並べる。順位は大会全体の数字なので、その中では成績の順
+    if (x.bracket) return 19.1 + BRACKETS.indexOf(x.bracket) * 0.2 + (x.grade === 'その他' && Number(x.rank) || byGrade) / 100000;
+    return Number(x.rank) || byGrade;
+  };
   var teams = confirmedTeams_(db, t.id).map(function (tm) {
     var r = byTeam[tm.id] || {};
     var people = joinedMembers_(db, tm.id).map(function (m) {
@@ -247,7 +259,7 @@ function recordView_(db, t, me) {
       return { id: m.userId, name: userById[m.userId] ? userById[m.userId].name : m.userName };
     });
     var members = people.map(function (p) { return p.id ? p.name : p.name + '（サークル外）'; });
-    return { id: tm.id, label: tm.name || members.join('・'), named: !!tm.name, name: tm.name, members: members, people: people, tm: tm, grade: r.grade || '', rank: r.rank || '', note: r.note || '' };
+    return { id: tm.id, label: tm.name || members.join('・'), named: !!tm.name, name: tm.name, members: members, people: people, tm: tm, grade: r.grade || '', rank: r.rank || '', note: r.note || '', bracket: r.bracket || '' };
   });
   var past = isPast_(db, t), archive = past && isArchive_(db, t);
   teams.forEach(function (x) {
@@ -284,8 +296,11 @@ function resultFields_(r, label) {
   var rank = wholeNumber_(r.rank, '「' + label + '」の順位', 9999);
   if (grade && GRADES.indexOf(grade) < 0) fail_('成績の種類が正しくありません。');
   if (!grade && (rank || note)) fail_('「' + label + '」の成績を選んでください。');
-  if (GRADE_RANK[grade]) rank = String(GRADE_RANK[grade]);
-  return { grade: grade, rank: rank, note: note };
+  var bracket = r.bracket === undefined ? undefined : String(r.bracket || ''); // 前の版の画面からは届かない
+  if (bracket && BRACKETS.indexOf(bracket) < 0) fail_('トーナメントの種類が正しくありません。');
+  if (!grade || NO_BRACKET.indexOf(grade) >= 0) bracket = '';
+  if (fixedRank_(grade, bracket)) rank = String(fixedRank_(grade, bracket));
+  return { grade: grade, rank: rank, note: note, bracket: bracket };
 }
 
 /** 参加チーム数と、サークルから出た数・順位が食い違っていないか。teams = [{ label, rank }] */
@@ -300,8 +315,9 @@ function checkCount_(t, count, teams) {
 
 /** 成績を1行書く。変わっていなければ書かない */
 function writeResult_(db, actor, tid, teamId, v, current) {
-  if (current && current.grade === v.grade && current.rank === v.rank && current.note === v.note) return;
-  var row = { grade: v.grade, rank: v.rank, note: v.note, updatedBy: actor.id, updatedAt: db.now() };
+  var bracket = v.bracket === undefined ? current && current.bracket || '' : v.bracket;
+  if (current && (current.bracket || '') === bracket && current.grade === v.grade && current.rank === v.rank && current.note === v.note) return;
+  var row = { grade: v.grade, rank: v.rank, note: v.note, bracket: bracket, updatedBy: actor.id, updatedAt: db.now() };
   if (current) db.update('results', current.id, row);
   else if (v.grade) { row.id = db.newId('R'); row.tournamentId = tid; row.teamId = teamId; db.insert('results', row); }
 }
@@ -404,7 +420,7 @@ function writePastTeam_(db, actor, tid, x, was) {
 /**
  * アプリを使う前の大会を、チーム・メンバー・成績ごとまとめて記録する。同じIDの記録があれば、その内容に直す。
  * （通信が切れて同じ内容がもう一度届いても、二重にならない）
- * data = { id, name, date, format, venue, organizer, teamCount, links, teams: [{ id, name, members: [メンバーID], guests: [名前], grade, rank, note }], removed: [チームID] }
+ * data = { id, name, date, format, venue, organizer, teamCount, links, teams: [{ id, name, members: [メンバーID], guests: [名前], grade, bracket, rank, note }], removed: [チームID] }
  * 直すときは、変えたチームだけを teams に、消したチームを removed に入れる。どちらにもないチームはそのまま残す
  * （直している間にほかの人が足したチームを消さないため）。
  */
@@ -490,7 +506,7 @@ function apiAddPastTournaments(db, actorId, items) {
 
 /**
  * すでにある終わった大会に、チームを1つ足す（誰でもできる）。同じIDのチームがあれば、その内容に直す（本人たち・大会を登録した人・管理者）。
- * data = { teamCount（変えたときだけ）, team: { id, name, members, guests, grade, rank, note } }
+ * data = { teamCount（変えたときだけ）, team: { id, name, members, guests, grade, bracket, rank, note } }
  */
 function apiSavePastTeam(db, actorId, tid, data) {
   var actor = requireUser_(db, actorId);
@@ -518,7 +534,7 @@ function apiSavePastTeam(db, actorId, tid, data) {
 function pastMax_(t) { return t.format === FORMAT.SOLO ? 1 : t.format === FORMAT.PAIR ? 2 : 5; }
 
 /**
- * 成績を保存する。data = { teamCount, links: [{name, url}], results: [{teamId, grade, rank, note}] }
+ * 成績を保存する。data = { teamCount, links: [{name, url}], results: [{teamId, grade, bracket, rank, note}] }
  * 渡されなかった項目とチームはそのまま残す（同時に入力した人の内容を消さないため）。成績を空にして渡すと取り消し。
  */
 function apiSaveResults(db, actorId, tid, data) {
@@ -547,7 +563,7 @@ function apiSaveResults(db, actorId, tid, data) {
     var label = teamLabel_(db, tm);
     var v = resultFields_(r, label);
     after[tm.id] = v;
-    writes.push({ teamId: tm.id, label: label, grade: v.grade, rank: v.rank, note: v.note });
+    writes.push({ teamId: tm.id, label: label, grade: v.grade, rank: v.rank, note: v.note, bracket: v.bracket });
   });
   checkCount_(t, count, teams.map(function (tm) { return { label: teamLabel_(db, tm), rank: after[tm.id].rank }; }));
 
@@ -559,7 +575,7 @@ function apiSaveResults(db, actorId, tid, data) {
   var ended = complete && t.status !== T_STATUS.DONE;
   if (ended) patch.status = T_STATUS.DONE;
   if (Object.keys(patch).length) db.update('tournaments', tid, patch);
-  log_(db, actor, '成績を記録', t.name + '：' + (writes.map(function (w) { return w.label + ' ' + (w.grade || '（取り消し）') + (w.rank ? ' ' + w.rank + '位' : ''); }).join('、') || '参加数・リンク'));
+  log_(db, actor, '成績を記録', t.name + '：' + (writes.map(function (w) { return w.label + ' ' + (w.bracket ? w.bracket + 'トーナメント ' : '') + (w.grade || '（取り消し）') + (w.rank ? ' ' + w.rank + '位' : ''); }).join('、') || '参加数・リンク'));
   return { ended: ended };
 }
 
