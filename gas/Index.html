@@ -120,9 +120,13 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .tabs button{min-height:40px;background:transparent}.tabs button.on{background:var(--grass);color:#fff}
 .tabs .n{display:inline-block;min-width:20px;border-radius:999px;background:var(--red);color:#fff;font-size:12px;line-height:20px;padding:0 6px;margin-left:6px}
 .zone.todo{background:var(--warnbg);border:1px solid var(--wood);margin:0 0 16px}.zone.todo .dot{background:var(--maybe)}.zone.todo .card{margin:8px 0 0;padding:12px 14px}
-.yr{font-size:17px;margin:14px 0 8px}.yr small{color:var(--sub);font-size:13px;margin-left:4px}
-.mo{font-size:15px;margin:10px 0 4px}.mo button{display:flex;align-items:center;gap:6px;width:100%;padding:0 2px;background:transparent;color:var(--grass2)}.mo button::after{content:"";flex:1;border-top:1.5px solid var(--line);margin-left:6px}.mo i{font-style:normal;width:1em}.mo small{color:var(--sub);font-size:13px;font-weight:400}.yr+.mo{margin-top:0}
-.rec{padding:12px 14px}
+.yr{font-size:17px;margin:10px 0 2px}.yr small{color:var(--sub);font-size:13px;margin-left:4px}
+.mo{font-size:15px;margin:4px 0 2px}.mo button{min-height:36px;display:flex;align-items:center;gap:6px;width:100%;padding:0 2px;background:transparent;color:var(--grass2)}.mo button::after{content:"";flex:1;border-top:1.5px solid var(--line);margin-left:6px}.mo i{font-style:normal;width:1em}.mo small{color:var(--sub);font-size:13px;font-weight:400}.yr+.mo{margin-top:0}
+.recs{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 12px;margin-bottom:8px}.recs.shut{display:none}
+.rec{padding:8px 0;line-height:1.4;overflow-wrap:anywhere}.rec+.rec{border-top:1px solid var(--line)}
+.rh{display:flex;gap:10px;align-items:center}.rec .topen{flex:1;min-width:0;font-size:16px;line-height:1.35}.rm{display:block;font:400 13px/1.4 "Zen Kaku Gothic New",sans-serif;color:var(--sub)}
+.ri{display:flex;flex-wrap:wrap;gap:0 12px;align-items:center;font-size:13px;color:var(--sub);margin-top:2px}.ri b{color:var(--ink)}.ri .links{margin:0;gap:0 12px}.ri .links a{font-size:13px;padding:4px 0}
+.recb{margin-bottom:8px}
 .topen{display:block;width:100%;text-align:left;background:transparent;min-height:0;padding:0;border-radius:6px;font-family:"M PLUS Rounded 1c",sans-serif;font-weight:800;font-size:18px;line-height:1.4}
 .topen::after{content:"›";color:var(--sub);margin-left:6px}
 .rs{display:flex;gap:10px;align-items:center;border-top:1px dashed var(--line);padding-top:8px;margin-top:8px;line-height:1.4;overflow-wrap:anywhere}
@@ -429,7 +433,7 @@ var BOOT = <?!= bootJson ?>;
     var byDate = function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; };
     var h = '<div class="sub"><button data-sub="by" class="' + (S.sub === 'by' ? 'on' : '') + '" aria-pressed="' + (S.sub === 'by') + '">大会別</button><button data-sub="who" class="' + (S.sub === 'who' ? 'on' : '') + '" aria-pressed="' + (S.sub === 'who') + '">メンバー別</button></div>';
     if (S.sub === 'who') return h + memberHtml(past.slice().sort(byDate));
-    if (S.me) h += '<div class="row" style="margin-bottom:14px">' + (past.length ? '<button class="pri" id="openBulk">まとめて記録する</button>' : '') + (S.me.isAdmin ? '<button class="ghost" id="openAdd">＋ 大会をまとめて追加</button>' : '') + '<button class="ghost" id="newPast">＋ 過去の大会を記録する</button></div>';
+    if (S.me) h += '<div class="row recb">' + (past.length ? '<button class="sm pri" id="openBulk">まとめて記録する</button>' : '') + (S.me.isAdmin ? '<button class="sm ghost" id="openAdd">＋ 大会をまとめて追加</button>' : '') + '<button class="sm ghost" id="newPast">＋ 過去の大会を記録する</button></div>';
     if (todo.length) {
       h += zone('todo', '成績がまだの大会', todo.length + '件', todo.slice().sort(byDate).map(function (t) {
         var r = t.record;
@@ -449,14 +453,15 @@ var BOOT = <?!= bootJson ?>;
       }
       var m = String(t.date).slice(0, 7);
       if (m !== month) {
+        if (month) h += '</div>';
         month = m;
         var n = done.filter(function (x) { return String(x.date).slice(0, 7) === m; }).length, shut = closed.indexOf(m) >= 0;
-        h += '<h4 class="mo"><button data-mo="' + esc(m) + '" aria-expanded="' + !shut + '"><i>' + (shut ? '▸' : '▾') + '</i>' + Number(m.slice(5)) + '月<small>' + n + '大会</small></button></h4>';
+        h += '<h4 class="mo"><button data-mo="' + esc(m) + '" aria-expanded="' + !shut + '"><i>' + (shut ? '▸' : '▾') + '</i>' + Number(m.slice(5)) + '月<small>' + n + '大会</small></button></h4><div class="recs' + (shut ? ' shut' : '') + '">';
       }
       if (closed.indexOf(m) >= 0) return;
-      h += '<div class="card rec"><div class="meta">' + esc(fmtDate(t.date)) + ' · ' + esc(fmtLabel(t.format)) + (t.record.teamCount ? ' · ' + esc(t.record.teamCount + unitOf(t)) + '参加' : '') + '</div>' +
-        '<button class="topen" data-open="' + esc(t.id) + '">' + esc(t.name) + '</button>' + linksHtml(t.links) + myResultsHtml(t) + '</div>';
+      h += recRow(t);
     });
+    if (month) h += '</div>';
     if (!done.length) h += '<p class="empty">まだ記録はありません。大会が終わって成績を入れると、ここに並びます。</p>';
     return h;
   }
@@ -895,12 +900,19 @@ var BOOT = <?!= bootJson ?>;
     }).join('');
   }
 
+  // 一覧の1大会。1画面に多く並ぶように、自分の成績は右、チームとリンクは下の1行にまとめる。
   // 一覧では自分の結果だけを出す。ほかの人の結果は、大会のページで見られる
-  function myResultsHtml(t) {
-    var mine = t.record.teams.filter(function (x) { return x.mine; });
+  function recRow(t) {
+    var mine = t.record.teams.filter(function (x) { return x.mine; }), one = mine.length === 1 ? mine[0] : null;
     var others = t.record.teams.filter(function (x) { return !x.mine && x.grade; }).length;
-    if (!t.record.recorded && !mine.length) return '<p class="empty" style="margin:6px 0 0">まだ記録がありません</p>';
-    return resultsHtml(t, { teams: mine }) + (others ? '<p class="empty" style="margin:6px 0 0">' + (mine.length ? 'ほかに' : '') + others + unitOf(t) + 'の記録があります</p>' : '');
+    var info = [];
+    if (one && t.format !== '個人') info.push(one.named ? '<b>' + esc(one.label) + '</b> ' + esc(one.members.join('・')) : esc(one.label));
+    if (one && one.note) info.push('「' + esc(one.note) + '」');
+    if (others) info.push((mine.length ? 'ほか' : '') + others + unitOf(t) + 'の記録あり');
+    if (!t.record.recorded && !mine.length) info.push('まだ記録がありません');
+    return '<div class="rec"><div class="rh"><button class="topen" data-open="' + esc(t.id) + '"><span class="rm">' + esc(fmtDate(t.date)) + ' · ' + esc(fmtLabel(t.format)) + (t.record.teamCount ? ' · ' + esc(t.record.teamCount + unitOf(t)) : '') + '</span>' + esc(t.name) + '</button>' + (one ? badge(one) : '') + '</div>' +
+      (mine.length > 1 ? resultsHtml(t, { teams: mine }) : '') +
+      (info.length || t.links.length ? '<div class="ri">' + (info.length ? '<span>' + info.join(' · ') + '</span>' : '') + linksHtml(t.links) + '</div>' : '') + '</div>';
   }
 
   // リンクの入力欄。大会の登録と成績の入力で同じものを使う
