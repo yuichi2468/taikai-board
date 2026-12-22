@@ -413,7 +413,7 @@ var BOOT = <?!= bootJson ?>;
     var g = b.groups;
     var unit = t.format === 'ペア' ? 'ペア' : 'チーム';
 
-    // ひと目でわかるよう3つの枠に分ける：出る気がある人（緑）／まだ・出ない（灰）／確定（濃い緑）
+    // ひと目でわかるよう3つの枠に分ける：参加希望（緑）／未回答・不参加（灰）／確定（濃い緑）
     var openPeople = open.reduce(function (n, x) { return n + x.count; }, 0);
     var go = '';
     if (!isSolo) {
@@ -421,8 +421,8 @@ var BOOT = <?!= bootJson ?>;
       go += sec('募集中の' + unit, open.length, open.length ? '<div class="teams">' + open.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">ありません。</p>');
     }
     go += sec('検討中', g.maybe.length, people(g.maybe, 'いません。', 'maybe'));
-    h += zone('go', '出る気がある人', (isSolo ? 0 : g.seeking.length + openPeople) + g.maybe.length + '人', go);
-    h += zone('rest', 'まだ・出ない', g.unanswered.length + g.no.length + '人',
+    h += zone('go', '参加希望', (isSolo ? 0 : g.seeking.length + openPeople) + g.maybe.length + '人', go);
+    h += zone('rest', '未回答・不参加', g.unanswered.length + g.no.length + '人',
       sec('未回答', g.unanswered.length, people(g.unanswered, '全員回答済みです。', 'none')) +
       sec('出ない', g.no.length, people(g.no, 'いません。', 'no')));
     h += zone('done', isSolo ? '出場確定' : '確定' + unit, done.length + (isSolo ? '人' : unit),
