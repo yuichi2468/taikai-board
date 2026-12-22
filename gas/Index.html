@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light;--grass:#1f6b3a;--grass2:#2f8a4e;--red:#d4372c;--yes:#2f8a4e;--maybe:#d9a03a;--bg:#f7f3ec;--card:#ffffff;--ink:#1d2a22;--sub:#5d6b61;--line:#e4ddd0;--wood:#e2b977;--woodbg:#f6e6c8;--no:#9aa39c;--none:#d9d3c7;--warnbg:#fff1e0;--gozone:#e9f4ec;--gozline:#bfdcc8;--restzone:#efece6}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14;--gozone:#16281c;--gozline:#28472f;--restzone:#1a1f1b}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14;--gozone:#16281c;--gozline:#28472f;--restzone:#1a1f1b}
+:root{color-scheme:light;--grass:#1f6b3a;--grass2:#2f8a4e;--red:#d4372c;--yes:#2f8a4e;--maybe:#d9a03a;--bg:#f7f3ec;--card:#ffffff;--ink:#1d2a22;--sub:#5d6b61;--line:#e4ddd0;--wood:#e2b977;--woodbg:#f6e6c8;--no:#9aa39c;--none:#d9d3c7;--warnbg:#fff1e0;--gozone:#e9f4ec;--gozline:#bfdcc8;--restzone:#efece6;--ok:#1f6b3a;--okline:#9fd0b0}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14;--gozone:#16281c;--gozline:#28472f;--restzone:#1a1f1b;--ok:#a9dfba;--okline:#3f6b4b}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#121a14;--card:#1c2620;--ink:#eef1ea;--sub:#a9b5ab;--line:#2d3a31;--wood:#c99a55;--woodbg:#3a2f1f;--no:#5f6a62;--none:#3a443d;--warnbg:#3b2a14;--gozone:#16281c;--gozline:#28472f;--restzone:#1a1f1b;--ok:#a9dfba;--okline:#3f6b4b}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;overflow-x:clip}
@@ -128,8 +128,10 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .rs{display:flex;gap:10px;align-items:center;border-top:1px dashed var(--line);padding-top:8px;margin-top:8px;line-height:1.4;overflow-wrap:anywhere}
 .rs b{font-family:"M PLUS Rounded 1c",sans-serif}.rs .empty{display:block;font-size:13px}
 .rs>div{flex:1}.rs>button{flex:none}
-.rk{flex:none;width:84px;text-align:center;border-radius:8px;padding:4px 6px;font-size:14px;font-weight:700;line-height:1.3;background:var(--restzone)}
-.rk small{display:block;font-size:12px;font-weight:400}.rk.in{background:var(--gozline);color:var(--ink)}.rk.g1{background:#f2c230;color:#2b1d07}.rk.g2{background:#bcc8d6;color:#17212c}.rk.g3{background:#d9935a;color:#2b1505}.rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
+.rk{flex:none;width:84px;text-align:center;border-radius:8px;padding:4px 5px;font-size:14px;font-weight:700;line-height:1.3;background:var(--bg);color:var(--sub);border:1px solid var(--line)}
+.rk small{display:block;font-size:12px;font-weight:400}.rk.in{background:var(--gozone);color:var(--ok);border-color:var(--okline)}
+.rk.g1{background:linear-gradient(135deg,#ffe07a,#eeb111);color:#3a2700;border-color:#d39a0a}.rk.g2{background:linear-gradient(135deg,#f3f5f8,#b3bcc8);color:#1d2630;border-color:#98a3b0}.rk.g3{background:linear-gradient(135deg,#f0bd93,#c67a42);color:#351804;border-color:#ad6632}
+.rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
 .links{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0}.links a{font-size:14px;font-weight:700;overflow-wrap:anywhere;padding:4px 0}
 .lkrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;margin-bottom:8px}
 .sub{display:grid;grid-template-columns:1fr 1fr;border-bottom:1.5px solid var(--line);margin-bottom:12px}
