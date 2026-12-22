@@ -52,7 +52,7 @@ main{max-width:880px;margin:0 auto;padding:16px max(16px,4vw) 64px}
 .hero{background:var(--grass);color:#fff;margin:0 calc(50% - 50vw) 16px;padding:18px max(16px,4vw,calc(50vw - 440px + 4vw)) 20px}
 #app>.hero:first-child{margin-top:-16px}
 .hero h2{font-size:clamp(22px,5vw,32px);line-height:1.15;margin:4px 0 8px}
-.hero .meta{color:rgba(255,255,255,.85)}
+.hero .meta{color:rgba(255,255,255,.85)}.hero .chip{color:var(--ink)}
 .back{background:rgba(255,255,255,.16);color:#fff;min-height:36px;font-size:14px}
 .bar{display:flex;height:34px;border-radius:10px;overflow:hidden;margin:16px 0 8px;background:rgba(255,255,255,.15)}
 .bar div{display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden}
@@ -130,6 +130,14 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .rk small{display:block;font-size:12px;font-weight:400}.rk.g{background:var(--wood);color:#2b1d07}.rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
 .links{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0}.links a{font-size:14px;font-weight:700;overflow-wrap:anywhere;padding:4px 0}
 .lkrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;margin-bottom:8px}
+.sub{display:grid;grid-template-columns:1fr 1fr;border-bottom:1.5px solid var(--line);margin-bottom:12px}
+.sub button{background:transparent;border-radius:0;color:var(--sub);min-height:42px;font-size:15px}.sub button.on{color:var(--grass2);box-shadow:inset 0 -3px var(--grass2)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.st{background:var(--card);border:1px solid var(--line);border-radius:12px;text-align:center;padding:10px 4px}
+.st b{display:block;font-family:"M PLUS Rounded 1c",sans-serif;font-size:21px;line-height:1.4}.st span{font-size:12px;color:var(--sub)}
+.hs{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;line-height:1.4;overflow-wrap:anywhere}.hs+.hs{border-top:1px dashed var(--line)}
+.hs .topen{font-size:16px}.hs>div{flex:1}
+.pt .slots{margin:8px 0}
 .share{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .line{background:#06c755;color:#fff}
 @media(prefers-reduced-motion:no-preference){.toast{animation:up .2s ease-out}@keyframes up{from{transform:translate(-50%,10px);opacity:0}}}
@@ -153,7 +161,7 @@ var BOOT = <?!= bootJson ?>;
 <?!= HtmlService.createHtmlOutputFromFile('LogicJs').getContent() ?>
 <script>
 {
-  var S = { users: [], tournaments: [], me: null, view: 'list', tid: '', board: null, tab: 'up', showForm: false, openEd: {} };
+  var S = { users: [], tournaments: [], me: null, view: 'list', tid: '', board: null, tab: 'up', sub: 'by', who: '', past: null, showForm: false, openEd: {} };
   var KEY = 'taikaiBoard.userId';
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -207,11 +215,11 @@ var BOOT = <?!= bootJson ?>;
 
   function typing() {
     var a = document.activeElement;
-    return S.showForm || S.view === 'record' || $('modal').innerHTML !== '' || (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.value !== '');
+    return S.showForm || S.view === 'record' || S.view === 'past' || $('modal').innerHTML !== '' || (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.value !== '');
   }
   function refresh(soft) {
     recompute();
-    if (S.view === 'record' && $('rf')) return; // 成績の入力中は、書きかけの内容を消さない
+    if ((S.view === 'record' && $('rf')) || (S.view === 'past' && $('pf'))) return; // 成績の入力中は、書きかけの内容を消さない
     if (!(soft && typing())) render();
   }
 
@@ -337,7 +345,8 @@ var BOOT = <?!= bootJson ?>;
     $('meBtn').textContent = S.me ? S.me.name + ' ▾' : '名前を選ぶ';
     $('meBtn').title = S.me && S.me.isAdmin ? S.me.name + '（管理者）' : '';
     var demo = window.DEMO_API ? '<div class="demo"><span>デモ版です。サンプルのメンバーと大会が入っています。変更はこのブラウザにだけ保存されます。</span><button class="sm ghost" id="demoReset">最初の状態に戻す</button></div>' : '';
-    $('app').innerHTML = demo + (S.view === 'record' && S.board ? recordFormHtml(S.board) : S.view === 'board' && S.board ? boardHtml(S.board) : listHtml());
+    $('app').innerHTML = demo + (S.view === 'past' && S.past ? pastFormHtml(S.past) : S.view === 'record' && S.board ? recordFormHtml(S.board) : S.view === 'board' && S.board ? boardHtml(S.board) : listHtml());
+    if (S.view === 'past' && $('pteams')) drawTeams();
     if (!S.me && !$('nm') && !$('hp')) pickName();
   }
 
@@ -386,7 +395,9 @@ var BOOT = <?!= bootJson ?>;
 
   function recordsHtml(past, todo, card) {
     var byDate = function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; };
-    var h = '';
+    var h = '<div class="sub"><button data-sub="by" class="' + (S.sub === 'by' ? 'on' : '') + '" aria-pressed="' + (S.sub === 'by') + '">大会別</button><button data-sub="who" class="' + (S.sub === 'who' ? 'on' : '') + '" aria-pressed="' + (S.sub === 'who') + '">メンバー別</button></div>';
+    if (S.sub === 'who') return h + memberHtml(past.slice().sort(byDate));
+    if (S.me) h += '<button class="ghost" id="newPast" style="margin-bottom:14px">＋ 過去の大会を記録する</button>';
     if (todo.length) {
       h += zone('todo', '成績がまだの大会', todo.length + '件', todo.slice().sort(byDate).map(function (t) {
         var r = t.record;
@@ -412,6 +423,108 @@ var BOOT = <?!= bootJson ?>;
     return h;
   }
 
+  // ───── メンバー別の成績 ─────
+  function memberHtml(past) {
+    var played = {}, names = {}; // メンバーID → 出た大会。確定チームで出たものだけ数える
+    S.users.forEach(function (u) { names[u.id] = u.name; });
+    past.forEach(function (t) {
+      (t.record ? t.record.teams : []).forEach(function (x) {
+        x.people.forEach(function (p) {
+          if (!p.id) return;
+          if (!names[p.id]) names[p.id] = p.name; // 今は一覧にいない人も、記録があれば選べる
+          (played[p.id] = played[p.id] || []).push({ t: t, x: x });
+        });
+      });
+    });
+    var who = names[S.who] ? S.who : S.me ? S.me.id : '';
+    var ids = Object.keys(names).sort(function (a, b) { return (played[b] ? 1 : 0) - (played[a] ? 1 : 0) || (names[a] < names[b] ? -1 : 1); });
+    var h = '<label for="who" style="margin-top:0">メンバー</label><select id="who">' + (who ? '' : '<option value="">選んでください</option>') + ids.map(function (id) {
+      return '<option value="' + esc(id) + '"' + (id === who ? ' selected' : '') + '>' + esc(names[id]) + (played[id] ? '（' + played[id].length + '回）' : '') + '</option>';
+    }).join('') + '</select>';
+    if (!who) return h;
+    var list = played[who] || [];
+    if (!list.length) return h + '<p class="empty" style="margin-top:14px">' + esc(names[who]) + 'さんの記録はまだありません。</p>';
+    var graded = list.filter(function (r) { return r.x.grade; });
+    var best = graded.slice().sort(function (a, b) { return a.x.order - b.x.order; })[0];
+    var st = function (v, l) { return '<div class="st"><b>' + esc(v) + '</b><span>' + l + '</span></div>'; };
+    return h + '<div class="stats">' + st(list.length, '出場') + st(graded.filter(function (r) { return r.x.rank && Number(r.x.rank) <= 3; }).length, '入賞（3位以内）') +
+      st(best ? shortGrade(best.x) : 'まだ', '最高成績') + '</div><div class="card" style="padding:4px 14px">' +
+      list.map(function (r) {
+        return '<div class="hs"><div><span class="empty">' + esc(String(r.t.date).replace(/-0?/g, '/')) + (r.t.record.teamCount ? ' · ' + esc(r.t.record.teamCount + unitOf(r.t)) : '') + '</span>' +
+          '<button class="topen" data-open="' + esc(r.t.id) + '">' + esc(r.t.name) + '</button>' + (r.t.format === '個人' ? '' : '<span class="empty">' + esc(r.x.label) + '</span>') + '</div>' + badge(r.x) + '</div>';
+      }).join('') + '</div>';
+  }
+
+  // ───── 過去の大会を記録する ─────
+  function newPastTeam() { return { id: newClientId('TM'), name: '', members: [], guests: [], grade: '', rank: '', note: '' }; }
+  function openPast(b) {
+    if (!S.me) return pickName();
+    if (b) {
+      var t = b.tournament;
+      S.past = { id: t.id, edit: true, name: t.name, date: t.date, format: t.format, venue: t.venue, organizer: t.organizer, teamCount: b.record.teamCount, links: t.links,
+        teams: b.record.teams.map(function (x) {
+          return { id: x.id, name: x.name, grade: x.grade, rank: x.rank, note: x.note,
+            members: x.people.filter(function (p) { return p.id; }).map(function (p) { return p.id; }), guests: x.people.filter(function (p) { return !p.id; }).map(function (p) { return p.name; }) };
+        }) };
+      S.past.names = {};
+      b.record.teams.forEach(function (x) { x.people.forEach(function (p) { if (p.id) S.past.names[p.id] = p.name; }); });
+      if (!S.past.teams.length) S.past.teams.push(newPastTeam());
+    } else {
+      S.past = { id: newClientId('T'), name: '', date: '', format: 'チーム', venue: '', organizer: '', teamCount: '', links: [], teams: [newPastTeam()], names: {} };
+    }
+    S.view = 'past'; render(); window.scrollTo(0, 0);
+  }
+
+  function pastFormHtml(p) {
+    var v = function (k) { return ' value="' + esc(p[k] || '') + '"'; };
+    return '<section class="hero"><button class="back" id="pastBack">← もどる</button><h2>' + (p.edit ? '記録を直す' : '過去の大会を記録する') + '</h2></section>' +
+      '<form id="pf" novalidate><div class="card"><label for="p_name" style="margin-top:0">大会名</label><input id="p_name" maxlength="60"' + v('name') + '>' +
+      '<div class="grid2"><div><label for="p_date">開催日</label><input id="p_date" type="date"' + v('date') + '></div>' +
+      '<div><label for="p_format">形式</label><select id="p_format">' + ['チーム', 'ペア', '個人'].map(function (f) { return '<option' + (f === p.format ? ' selected' : '') + '>' + f + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="grid2"><div><label for="p_venue">会場（任意）</label><input id="p_venue" maxlength="60"' + v('venue') + '></div>' +
+      '<div><label for="p_cnt" id="p_cntl">' + countLabel(p) + '（任意）</label><input id="p_cnt" inputmode="numeric" maxlength="4"' + v('teamCount') + '></div></div>' + linksInput(p.links) + '</div>' +
+      '<div id="pteams"></div><button type="button" class="ghost" id="ptAdd" style="margin-bottom:14px"></button>' +
+      '<div class="row"><button class="pri" type="submit" style="flex:1">保存する</button><button class="ghost" type="button" id="pastCancel">やめる</button></div>' +
+      '<p class="empty">成績がわからないときは「まだ入れない」のままで保存できます。</p></form>';
+  }
+
+  // チーム欄だけを描き直す（大会名などの書きかけはそのまま残る）
+  function drawTeams() {
+    var p = S.past, solo = p.format === '個人', max = solo ? 1 : p.format === 'ペア' ? 2 : 5, used = {};
+    var unit = p.format === 'ペア' ? 'ペア' : 'チーム';
+    p.teams.forEach(function (x) { x.members.forEach(function (id) { used[id] = true; }); });
+    var nameOf = function (id) { var u = S.users.filter(function (a) { return a.id === id; })[0]; return u ? u.name : p.names[id] || id; };
+    $('pteams').innerHTML = p.teams.map(function (x, i) {
+      var n = x.members.length + x.guests.length;
+      var chips = x.members.map(function (id) { return '<span class="slot">' + esc(nameOf(id)) + '<button type="button" data-pdel="' + i + '" data-uid="' + esc(id) + '" aria-label="' + esc(nameOf(id)) + 'を外す">×</button></span>'; })
+        .concat(x.guests.map(function (g, k) { return '<span class="slot">' + esc(g) + ' 外<button type="button" data-pdel="' + i + '" data-gi="' + k + '" aria-label="' + esc(g) + 'を外す">×</button></span>'; })).join('');
+      return '<div class="card pt" data-pt="' + i + '"><div class="row" style="justify-content:space-between"><b class="r">' + (solo ? '出た人 ' : unit + ' ') + (i + 1) + '</b>' +
+        (p.teams.length > 1 ? '<button type="button" class="sm ghost" data-ptdel="' + i + '">消す</button>' : '') + '</div>' +
+        (solo ? '' : '<label>' + unit + '名（任意）</label><input class="pn" maxlength="30" aria-label="' + unit + '名" value="' + esc(x.name) + '">') +
+        '<label>' + (solo ? '名前' : 'メンバー') + '</label>' + (chips ? '<div class="slots">' + chips + '</div>' : '') +
+        (n < max ? '<select class="pm" aria-label="メンバーを一覧から選ぶ"><option value="">一覧から選ぶ</option>' + S.users.filter(function (u) { return !used[u.id]; }).map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + '</option>'; }).join('') + '</select>' +
+          '<div class="row" style="margin-top:8px"><button type="button" class="sm ghost" data-pguest="' + i + '">＋ 一覧にいない人を名前で入れる</button></div>' : '') +
+        '<div class="grid2"><div><label>成績</label><select class="rg" aria-label="成績"><option value="">まだ入れない</option>' + GRADES.map(function (g) { return '<option' + (g === x.grade ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div>' +
+        '<div><label>順位（任意）</label><input class="rr" aria-label="順位" inputmode="numeric" maxlength="4" placeholder="例：12" value="' + esc(x.rank) + '"' + (GRADE_RANK[x.grade] ? ' disabled' : '') + '></div></div>' +
+        '<label>ひとこと（任意）</label><input class="rn" aria-label="ひとこと" maxlength="100" placeholder="例：初入賞" value="' + esc(x.note) + '"></div>';
+    }).join('');
+    $('ptAdd').textContent = '＋ ' + (solo ? '出た人' : unit) + 'を足す';
+    $('p_cntl').textContent = countLabel(p) + '（任意）';
+  }
+
+  // 書きかけの内容を S.past に写す
+  function readPast() {
+    var p = S.past;
+    p.name = $('p_name').value.trim(); p.date = $('p_date').value; p.format = $('p_format').value; p.venue = $('p_venue').value.trim(); p.teamCount = $('p_cnt').value.trim(); p.links = readLinks();
+    [].forEach.call(document.querySelectorAll('[data-pt]'), function (el) {
+      var x = p.teams[+el.dataset.pt], n = el.querySelector('.pn');
+      if (n) x.name = n.value.trim();
+      x.grade = el.querySelector('.rg').value; x.rank = el.querySelector('.rr').value.trim(); x.note = el.querySelector('.rn').value.trim();
+    });
+    return p;
+  }
+  function closePast() { var p = S.past; S.past = null; if (p && p.edit) openBoard(p.id, true); else { S.view = 'list'; refresh(); window.scrollTo(0, 0); } }
+
   function linksHtml(links) {
     return links && links.length ? '<div class="links">' + links.map(function (l) {
       return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.name || '大会のリンク') + ' ↗</a>';
@@ -419,12 +532,15 @@ var BOOT = <?!= bootJson ?>;
   }
 
   function gradeText(x) { return x.grade === 'その他' && x.rank ? x.rank + '位' : x.grade; }
+  function shortGrade(x) { return gradeText(x).replace('決勝トーナメント', '決勝T'); }
+  function badge(x) {
+    return '<span class="rk' + (!x.grade ? ' yet' : x.rank && Number(x.rank) <= 3 ? ' g' : '') + '">' + (x.grade ? esc(shortGrade(x)) + (showRank(x) ? '<small>' + esc(x.rank) + '位</small>' : '') : 'まだ') + '</span>';
+  }
   function showRank(x) { return x.rank && ['優勝', '準優勝', '3位', 'その他'].indexOf(x.grade) < 0; }
 
   function resultsHtml(t, r) {
     return r.teams.map(function (x) {
-      var g = gradeText(x).replace('決勝トーナメント', '決勝T');
-      return '<div class="rs"><span class="rk' + (!x.grade ? ' yet' : x.rank && Number(x.rank) <= 3 ? ' g' : '') + '">' + (x.grade ? esc(g) + (showRank(x) ? '<small>' + esc(x.rank) + '位</small>' : '') : 'まだ') + '</span>' +
+      return '<div class="rs">' + badge(x) +
         '<div><b>' + esc(x.label) + '</b>' + (x.named && t.format !== '個人' ? '<span class="empty">' + esc(x.members.join('・')) + '</span>' : '') + (x.note ? '<span class="empty">「' + esc(x.note) + '」</span>' : '') + '</div></div>';
     }).join('');
   }
@@ -516,13 +632,13 @@ var BOOT = <?!= bootJson ?>;
 
     var h = '<section class="hero"><button class="back" id="back">← 大会一覧</button>' +
       '<h2>' + esc(t.name) + '</h2>' +
-      '<div class="meta"><span>' + esc(fmtDate(t.date)) + '</span><span>' + esc(fmtLabel(t.format, t)) + '</span>' +
+      '<div class="meta"><span>' + (t.archive ? esc(String(t.date).slice(0, 4)) + '年' : '') + esc(fmtDate(t.date)) + '</span><span>' + esc(fmtLabel(t.format, t.archive ? null : t)) + '</span>' +
       (t.venue ? '<span>' + esc(t.venue) + '</span>' : '') + (t.organizer ? '<span>主催 ' + esc(t.organizer) + '</span>' : '') +
       (t.answerDeadline ? '<span>回答締切 ' + esc(fmtDate(t.answerDeadline)) + '</span>' : '') +
       (t.teamDeadline && !isSolo ? '<span>チーム確定締切 ' + esc(fmtDate(t.teamDeadline)) + '</span>' : '') +
       (t.status !== '受付中' ? '<span class="chip">' + esc(t.status) + '</span>' : '') + '</div>' +
-      '<div class="legend"><span><b>' + c.yes + '</b>出る</span><span><b>' + c.maybe + '</b>検討中</span><span><b>' + c.no + '</b>出ない</span><span><b>' + c.unanswered + '</b>未回答</span>' +
-      (isSolo ? '' : '<span>· 確定 <b>' + c.confirmedTeams + '</b>チーム</span><span>探し中 <b>' + c.seeking + '</b>人</span>') + '</div></section>';
+      (t.archive ? '</section>' : '<div class="legend"><span><b>' + c.yes + '</b>出る</span><span><b>' + c.maybe + '</b>検討中</span><span><b>' + c.no + '</b>出ない</span><span><b>' + c.unanswered + '</b>未回答</span>' +
+      (isSolo ? '' : '<span>· 確定 <b>' + c.confirmedTeams + '</b>チーム</span><span>探し中 <b>' + c.seeking + '</b>人</span>') + '</div></section>');
 
     var r = b.record;
     if (t.links.length) h += '<section class="card" style="padding:6px 16px">' + linksHtml(t.links) + '</section>';
@@ -532,7 +648,7 @@ var BOOT = <?!= bootJson ?>;
         (r.canRecord ? '<div class="row" style="margin-top:12px"><button class="' + (r.missing ? 'pri' : 'sm ghost') + '" data-rec="' + esc(t.id) + '">' + (r.recorded ? '成績を直す・足す' : '成績を入れる') + '</button></div>' : '') + '</section>';
     }
 
-    if (me) {
+    if (me && !t.archive) {
       h += '<section class="card answer"><h3>あなたの回答 ' + intentChip(me.intent) + (myTeam ? '<span class="chip ' + (myTeam.status === '確定' ? 'done' : 'open') + '">' + esc(myTeam.label) + '</span>' : '') + '</h3>' +
         '<div class="seg">' + ['出る', '検討中', '出ない'].map(function (v) { return '<button data-intent="' + v + '" data-v="' + v + '" class="' + (me.intent === v ? 'on' : '') + '"' + (locked ? ' disabled' : '') + '>' + v + '</button>'; }).join('') + '</div>' +
         '<label for="cmt">ひとこと（任意）</label><div class="row"><input id="cmt" maxlength="100" value="' + esc(me.comment) + '" placeholder="例：午前だけ参加できます"' + (locked ? ' disabled' : '') + ' style="flex:1"><button class="sm" id="cmtSave"' + (locked || !me.intent ? ' disabled' : '') + '>保存</button></div>' +
@@ -554,11 +670,11 @@ var BOOT = <?!= bootJson ?>;
       go += sec('募集中の' + unit, open.length, open.length ? '<div class="teams">' + open.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">ありません。</p>');
     }
     go += sec('検討中', g.maybe.length, people(g.maybe, 'いません。', 'maybe'));
-    h += zone('go', '参加希望', (isSolo ? 0 : g.seeking.length + openPeople) + g.maybe.length + '人', go);
-    h += zone('rest', '未回答・不参加', g.unanswered.length + g.no.length + '人',
+    if (!t.archive) h += zone('go', '参加希望', (isSolo ? 0 : g.seeking.length + openPeople) + g.maybe.length + '人', go);
+    if (!t.archive) h += zone('rest', '未回答・不参加', g.unanswered.length + g.no.length + '人',
       sec('未回答', g.unanswered.length, people(g.unanswered, '全員回答済みです。', 'none')) +
       sec('出ない', g.no.length, people(g.no, 'いません。', 'no')));
-    h += zone('done', isSolo ? '出場確定' : '確定' + unit, done.length + (isSolo ? '人' : unit),
+    if (!t.archive) h += zone('done', isSolo ? '出場確定' : '確定' + unit, done.length + (isSolo ? '人' : unit),
       isSolo ? (done.length ? '<div class="people">' + done.map(function (x) { return '<span class="person">' + esc(x.members[0] ? x.members[0].name : x.name) + '</span>'; }).join('') + '</div>' : '<p class="empty">まだいません。</p>')
         : (done.length ? '<div class="teams">' + done.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">まだありません。</p>'));
 
@@ -567,9 +683,9 @@ var BOOT = <?!= bootJson ?>;
       h += '<div class="card sec"><h3 class="r" style="margin:0 0 8px;font-size:16px">大会の管理</h3>' +
         (t.createdByName ? '<p class="empty" style="margin:0 0 8px">登録した人：' + esc(t.createdByName) + '</p>' : '') +
         '<label for="tstat">大会の状態</label><div class="row"><select id="tstat" style="flex:1;max-width:220px">' +
-        ['受付中', '締切', '終了', '取消'].map(function (s) { return '<option' + (s === t.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select><button class="sm" id="tstatSave">変更</button>' +
+        (t.archive ? ['終了', '取消'] : ['受付中', '締切', '終了', '取消']).map(function (s) { return '<option' + (s === t.status ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select><button class="sm" id="tstatSave">変更</button>' +
         '<button class="sm ghost" id="tEdit">内容を直す</button></div>' +
-        '<p class="empty" style="margin:8px 0 0">「締切」「終了」にすると、管理者以外は回答やチームを変更できなくなります。「取消」にすると一覧から消えます（間違えて登録したときや重複したとき）。</p></div>';
+        '<p class="empty" style="margin:8px 0 0">' + (t.archive ? 'チームやメンバーも「内容を直す」から直せます。' : '「締切」「終了」にすると、管理者以外は回答やチームを変更できなくなります。') + '「取消」にすると一覧から消えます（間違えて登録したときや重複したとき）。</p></div>';
     }
     return h;
   }
@@ -641,9 +757,9 @@ var BOOT = <?!= bootJson ?>;
     var r = false; try { r = document.execCommand('copy'); } catch (e) {} ta.remove(); return r;
   }
 
-  function askText(title, value) {
+  function askText(title, value, max) {
     return new Promise(function (resolve) {
-      $('modal').innerHTML = '<div class="modal"><form class="card" id="askf"><h3 class="r" style="margin:0 0 8px">' + esc(title) + '</h3><input id="askv" maxlength="30" value="' + esc(value) + '">' +
+      $('modal').innerHTML = '<div class="modal"><form class="card" id="askf"><h3 class="r" style="margin:0 0 8px">' + esc(title) + '</h3><input id="askv" maxlength="' + (max || 30) + '" value="' + esc(value) + '">' +
         '<div class="row" style="margin-top:12px"><button class="pri" type="submit">決定</button><button class="ghost" type="button" id="askc">やめる</button></div></form></div>';
       $('askv').focus();
       $('askf').onsubmit = function (e) { e.preventDefault(); var v = $('askv').value; $('modal').innerHTML = ''; resolve(v); };
@@ -668,7 +784,7 @@ var BOOT = <?!= bootJson ?>;
     ['チームやペアを組む', '<ul><li>「チームを作る（ペアを作る）」を押します。<b>チーム名は空のままでOK</b>です。あとから決められます。</li><li>リーダーはいません。チームのメンバーなら誰でも、追加・確定・名前決めができます。</li><li><b>メンバーを追加</b>：一覧から選んで「追加」。</li><li><b>＋ サークル外の人を追加</b>：名前を入れるだけで追加できます（名前の横に「外」と出ます）。</li><li>人数がそろったら「このチームで確定」。メンバーを変えるときは「確定を解除」します。</li><li>同じ日の大会で入れるチームは、1人1つまでです。</li><li>ほかの人のチームに入りたいときは、そのメンバーに声をかけてください。「出る」と答えておけば「チーム探し中」に名前が出ます。</li></ul>'],
     ['みんなに知らせる', '<ul><li>大会ページのいちばん下の「LINEで共有」で、大会名・日付・締切とリンクを送れます。</li><li>「リンクをコピー」はLINE以外に貼るときに使います。</li></ul>'],
     ['大会を登録する・直す', '<ul><li>大会一覧の「＋ 大会を登録」から、誰でも登録できます。</li><li>同じ日の大会があると黄色い枠で知らせます。同じ大会ならそちらを開き、別の大会ならそのまま登録してください。</li><li>登録した人は、大会ページの下の「大会の管理」で内容を直したり、状態を変えたりできます。</li><li>状態：<b>締切</b>にすると回答やチームを変えられなくなります。<b>終了</b>で「記録」タブに移ります。<b>取消</b>で一覧から消えます。</li></ul>'],
-    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会の成績が年ごとに並びます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
+    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会の成績が年ごとに並びます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
     ['よくある質問', '<ul><li><b>ほかの人の変更がすぐ見えない</b>：1分ごと、またはページに戻ったときに最新になります。</li><li><b>「保存中…」「再送信中…」と出る</b>：電波が弱いときに出ます。少し待てば自動で保存されます。</li><li><b>締切後に変えたい</b>：管理者に連絡してください。</li></ul>']
   ];
   function showHelp() {
@@ -698,7 +814,22 @@ var BOOT = <?!= bootJson ?>;
     var d = el.dataset, b = S.board;
     if (d.open) { S.showForm = false; S.editT = null; return openBoard(d.open); }
     if (d.tab) { S.tab = d.tab; S.showForm = false; S.editT = null; return render(); }
-    if (d.rec) return openRecord(d.rec);
+    if (d.rec) return S.board && S.view === 'board' && S.board.tournament.archive && S.board.tournament.canManage ? openPast(S.board) : openRecord(d.rec);
+    if (d.sub) { S.sub = d.sub; return render(); }
+    if (el.id === 'newPast') return openPast();
+    if (el.id === 'pastBack' || el.id === 'pastCancel') return closePast();
+    if (el.id === 'ptAdd') { readPast().teams.push(newPastTeam()); return drawTeams(); }
+    if (d.ptdel) {
+      return confirmBox('この欄を消しますか？').then(function (y) { if (y) { readPast().teams.splice(+d.ptdel, 1); drawTeams(); } });
+    }
+    if (d.pdel) {
+      var pt = readPast().teams[+d.pdel];
+      if (d.uid) pt.members = pt.members.filter(function (id) { return id !== d.uid; }); else pt.guests.splice(+d.gi, 1);
+      return drawTeams();
+    }
+    if (d.pguest) {
+      return askText('一覧にいない人の名前', '', 20).then(function (v) { if (v !== null && v.trim()) { readPast().teams[+d.pguest].guests.push(v.trim()); drawTeams(); } });
+    }
     if (el.id === 'recBack' || el.id === 'recCancel') return openBoard(S.tid, true);
     if (el.id === 'lkAdd') {
       var n = document.querySelectorAll('#lks .lkrow').length;
@@ -709,6 +840,7 @@ var BOOT = <?!= bootJson ?>;
     if (el.id === 'back') return goList();
     if (el.id === 'demoReset') { window.DEMO_RESET(); SNAP = null; pending = []; S.view = 'list'; S.tid = ''; return loadAll(); }
     if (el.id === 'newT') { S.showForm = true; S.editT = null; return render(); }
+    if (el.id === 'tEdit' && b.tournament.archive) return openPast(b);
     if (el.id === 'tEdit') { S.editT = b.tournament; S.showForm = true; S.view = 'list'; render(); window.scrollTo(0, 0); return; }
     if (d.okuser) return act('reviewUser', [S.me.id, d.okuser, true], '確認しました');
     if (d.nguser) return confirmBox('この登録を無効にしますか？名前の一覧から消えます（記録は残ります）。').then(function (y) { if (y) act('reviewUser', [S.me.id, d.nguser, false], '無効にしました'); });
@@ -771,9 +903,15 @@ var BOOT = <?!= bootJson ?>;
 
   $('app').addEventListener('change', function (e) {
     if (e.target.id === 'f_date') showDup();
+    if (e.target.id === 'who') { S.who = e.target.value; return render(); }
+    if (e.target.id === 'p_format') { readPast(); return drawTeams(); }
+    if (e.target.classList.contains('pm') && e.target.value) {
+      readPast().teams[+e.target.closest('[data-pt]').dataset.pt].members.push(e.target.value);
+      return drawTeams();
+    }
     if (e.target.classList.contains('rg')) {
       // 優勝・準優勝・3位は順位を自動で入れる
-      var rr = e.target.closest('[data-rteam]').querySelector('.rr'), fixed = GRADE_RANK[e.target.value];
+      var rr = e.target.closest('[data-rteam],[data-pt]').querySelector('.rr'), fixed = GRADE_RANK[e.target.value];
       if (fixed) rr.value = fixed; else if (rr.disabled) rr.value = '';
       rr.disabled = !!fixed;
     }
@@ -783,6 +921,15 @@ var BOOT = <?!= bootJson ?>;
   });
 
   $('app').addEventListener('submit', function (e) {
+    if (e.target.id === 'pf') {
+      e.preventDefault();
+      var p = readPast(), isEdit = !!p.edit, wasTid = S.tid;
+      S.view = 'board'; S.tid = p.id; // 保存が通れば大会のページを表示する
+      var ps = act('savePastRecord', [S.me.id, { id: p.id, name: p.name, date: p.date, format: p.format, venue: p.venue, organizer: p.organizer, teamCount: p.teamCount, links: p.links, teams: p.teams }], '記録しました');
+      if (!ps.ok) { S.view = 'past'; S.tid = wasTid; return; }
+      S.past = null; openBoard(p.id, isEdit);
+      return;
+    }
     if (e.target.id === 'rf') {
       e.preventDefault();
       var rec = readRecord(S.recBase);

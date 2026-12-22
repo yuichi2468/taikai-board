@@ -28,7 +28,7 @@ var DEMO_WRITE = {
   renameTeam: apiRenameTeam, setTeamConfirmed: apiSetTeamConfirmed,
   createTournament: apiCreateTournament, setTournamentStatus: apiSetTournamentStatus,
   registerUser: apiRegisterUser, reviewUser: apiReviewUser,
-  updateTournament: apiUpdateTournament, addGuest: apiAddGuest, saveResults: apiSaveResults
+  updateTournament: apiUpdateTournament, addGuest: apiAddGuest, saveResults: apiSaveResults, savePastRecord: apiSavePastRecord
 };
 function demoApi(db, name, args, ctx) {
   ctx = ctx || {};
