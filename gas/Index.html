@@ -125,7 +125,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .recs{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 12px;margin-bottom:8px}.recs.shut{display:none}
 .rec{padding:8px 0;line-height:1.4;overflow-wrap:anywhere}.rec+.rec{border-top:1px solid var(--line)}
 .rh{display:flex;gap:10px;align-items:center}.rec .topen{flex:1;min-width:0;font-size:16px;line-height:1.35}.rm{display:block;font:400 13px/1.4 "Zen Kaku Gothic New",sans-serif;color:var(--sub)}
-.ri{display:flex;flex-wrap:wrap;gap:0 12px;align-items:center;font-size:13px;color:var(--sub);margin-top:2px}.ri b{color:var(--ink)}.ri .links{margin:0;gap:0 12px}.ri .links a{font-size:13px;padding:4px 0}
+.ri{display:flex;flex-wrap:wrap;gap:0 12px;align-items:center;font-size:13px;color:var(--sub);margin-top:2px}.ri b{color:var(--ink);margin-right:10px}.ri .links{margin:0;gap:0 12px}.ri .links a{font-size:13px;padding:4px 0}
 .recb{margin-bottom:8px}
 .topen{display:block;width:100%;text-align:left;background:transparent;min-height:0;padding:0;border-radius:6px;font-family:"M PLUS Rounded 1c",sans-serif;font-weight:800;font-size:18px;line-height:1.4}
 .topen::after{content:"›";color:var(--sub);margin-left:6px}
@@ -863,7 +863,7 @@ var BOOT = <?!= bootJson ?>;
 
   function linksHtml(links) {
     return links && links.length ? '<div class="links">' + links.map(function (l) {
-      return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.name || '大会のリンク') + ' ↗</a>';
+      return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.name || '大会のリンク') + ' ↗\uFE0E</a>';
     }).join('') + '</div>' : '';
   }
 
@@ -904,12 +904,9 @@ var BOOT = <?!= bootJson ?>;
   // 一覧では自分の結果だけを出す。ほかの人の結果は、大会のページで見られる
   function recRow(t) {
     var mine = t.record.teams.filter(function (x) { return x.mine; }), one = mine.length === 1 ? mine[0] : null;
-    var others = t.record.teams.filter(function (x) { return !x.mine && x.grade; }).length;
     var info = [];
-    if (one && t.format !== '個人') info.push(one.named ? '<b>' + esc(one.label) + '</b> ' + esc(one.members.join('・')) : esc(one.label));
+    if (one && t.format !== '個人') info.push(one.named ? '<b>' + esc(one.label) + '</b>' + esc(one.members.join('・')) : esc(one.label));
     if (one && one.note) info.push('「' + esc(one.note) + '」');
-    if (others) info.push((mine.length ? 'ほか' : '') + others + unitOf(t) + 'の記録あり');
-    if (!t.record.recorded && !mine.length) info.push('まだ記録がありません');
     return '<div class="rec"><div class="rh"><button class="topen" data-open="' + esc(t.id) + '"><span class="rm">' + esc(fmtDate(t.date)) + ' · ' + esc(fmtLabel(t.format)) + (t.record.teamCount ? ' · ' + esc(t.record.teamCount + unitOf(t)) : '') + '</span>' + esc(t.name) + '</button>' + (one ? badge(one) : '') + '</div>' +
       (mine.length > 1 ? resultsHtml(t, { teams: mine }) : '') +
       (info.length || t.links.length ? '<div class="ri">' + (info.length ? '<span>' + info.join(' · ') + '</span>' : '') + linksHtml(t.links) + '</div>' : '') + '</div>';
