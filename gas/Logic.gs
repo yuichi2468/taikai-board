@@ -472,7 +472,7 @@ function apiAddPastTournaments(db, actorId, items) {
     try {
       var was = x.id ? findById_(db, 'tournaments', x.id) : null;
       if (was && was.createdBy === actor.id) { added.push(x.id); return; } // 同じ内容がもう一度届いた
-      var f = tournamentFields_({ name: cleanText_(x.name, 100), date: x.date, format: x.format, min: 1, max: 5 });
+      var f = tournamentFields_({ name: cleanText_(x.name, 100), date: x.date, format: x.format, links: x.links || [], min: 1, max: 5 });
       if (f.date > today_(db)) fail_('開催日は今日までの日にしてください。');
       if (sameTournament_(db, f, '')) fail_('同じ日に「' + f.name + '」がもうあります。');
       f.teamCount = wholeNumber_(x.teamCount, countName_(f), 9999);
