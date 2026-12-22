@@ -260,7 +260,7 @@ function recordView_(db, t, me) {
   teams.sort(function (a, b) { return sortKey(a) - sortKey(b) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0); });
   var missing = teams.filter(function (x) { return !x.grade; }).length;
   return {
-    teams: teams, missing: missing, recorded: teams.length - missing,
+    teams: teams, missing: missing, recorded: teams.length - missing, archive: archive,
     openTeams: t.status === T_STATUS.DONE ? 0 : db.all('teams').filter(function (tm) { return tm.tournamentId === t.id && tm.status === TEAM_STATUS.OPEN; }).length,
     teamCount: t.teamCount || '', canRecord: recordStarted_(db, t) && canRecord_(db, me, t)
   };
@@ -420,18 +420,17 @@ function apiSavePastRecord(db, actorId, data) {
   // 先に全部確かめてから書き込む
   var c = checkPastTeams_(db, { id: old ? old.id : '', format: data.format }, data.teams, data.removed);
   var sizes = c.teams.map(function (x) { return x.people.length; }).concat(c.others.map(function (x) { return x.size; }));
-  if (!sizes.length) fail_('出た' + countUnit_(data) + 'を1つ以上入れてください。');
-  if (data.format === FORMAT.SOLO && Math.max.apply(null, sizes) > 1) fail_('2人以上のチームがあるので、個人戦にはできません。');
+  // チームがまだ1つもない大会（管理者がまとめて追加したもの）は、チームなしのまま内容だけ直せる
+  if (!sizes.length && (!old || (data.removed || []).length)) fail_('出た' + countUnit_(data) + 'を1つ以上入れてください。');
+  if (!sizes.length) sizes = [1, pastMax_(data)];
+  if (data.format === FORMAT.SOLO && c.teams.length + c.others.length && Math.max.apply(null, sizes) > 1) fail_('2人以上のチームがあるので、個人戦にはできません。');
   if (data.format === FORMAT.PAIR && Math.max.apply(null, sizes) > 2) fail_('3人以上のチームがあるので、ペア戦にはできません。');
   var f = tournamentFields_({
     name: cleanText_(data.name, 100), date: data.date, format: data.format, venue: cleanText_(data.venue, 60), organizer: cleanText_(data.organizer, 60),
     links: data.links || [], min: Math.min.apply(null, sizes), max: Math.max.apply(null, sizes)
   });
   if (f.date > today_(db)) fail_('過去の大会の記録なので、開催日は今日までの日にしてください。これからの大会は「大会を登録」から入れてください。');
-  var dup = db.all('tournaments').some(function (t) {
-    return t.status !== T_STATUS.CANCEL && t.date === f.date && normName_(t.name) === normName_(f.name) && !(old && t.id === old.id);
-  });
-  if (dup) fail_('同じ日に「' + f.name + '」がもうあります。その大会のページから、自分のチームを足してください。');
+  if (sameTournament_(db, f, old ? old.id : '')) fail_('同じ日に「' + f.name + '」がもうあります。その大会のページから、自分のチームを足してください。');
   f.teamCount = wholeNumber_(data.teamCount, countName_(f), 9999);
   checkCount_(f, Number(f.teamCount), c.others.concat(c.teams.map(function (x) { return { label: x.label, rank: x.result.rank }; })));
 
@@ -446,6 +445,47 @@ function apiSavePastRecord(db, actorId, data) {
   (data.removed || []).forEach(function (id) { if (c.oldById[id]) db.update('teams', id, { status: TEAM_STATUS.CANCEL }); });
   log_(db, actor, old ? '過去の大会を修正' : '過去の大会を記録', f.name + '（' + f.date + '・' + f.format + '）' + c.teams.map(function (x) { return x.label; }).join('、'));
   return { tournamentId: tid };
+}
+
+/** 同じ日・同じ名前の大会がもうあるか */
+function sameTournament_(db, f, exceptId) {
+  return db.all('tournaments').some(function (t) {
+    return t.status !== T_STATUS.CANCEL && t.date === f.date && normName_(t.name) === normName_(f.name) && t.id !== exceptId;
+  });
+}
+
+var MAX_ADD = 50;
+
+/**
+ * 終わった大会をまとめて追加する（管理者だけ）。チームと成績は、出た人があとから入れる。
+ * items = [{ id, name, date, format, teamCount }]
+ * 追加できない大会があっても、ほかの大会は追加する。戻り値 = { added: [ID], failed: [{ id, error }] }
+ */
+function apiAddPastTournaments(db, actorId, items) {
+  var actor = requireUser_(db, actorId);
+  if (!isAdmin_(actor)) fail_('大会をまとめて追加できるのは、管理者だけです。');
+  items = items || [];
+  if (!items.length) fail_('大会を1つ以上入れてください。');
+  if (items.length > MAX_ADD) fail_('一度に追加できるのは' + MAX_ADD + '大会までです。');
+  var added = [], failed = [], names = [];
+  items.forEach(function (x) {
+    try {
+      var was = x.id ? findById_(db, 'tournaments', x.id) : null;
+      if (was && was.createdBy === actor.id) { added.push(x.id); return; } // 同じ内容がもう一度届いた
+      var f = tournamentFields_({ name: cleanText_(x.name, 100), date: x.date, format: x.format, min: 1, max: 5 });
+      if (f.date > today_(db)) fail_('開催日は今日までの日にしてください。');
+      if (sameTournament_(db, f, '')) fail_('同じ日に「' + f.name + '」がもうあります。');
+      f.teamCount = wholeNumber_(x.teamCount, countName_(f), 9999);
+      f.id = pickId_(db, 'tournaments', x.id, 'T'); f.status = T_STATUS.DONE; f.createdAt = db.now(); f.createdBy = actor.id;
+      db.insert('tournaments', f);
+      added.push(x.id || f.id); names.push(f.name + '（' + f.date + '）');
+    } catch (err) {
+      if (!err || !err.isAppError) throw err;
+      failed.push({ id: x.id, error: err.message });
+    }
+  });
+  if (names.length) log_(db, actor, '過去の大会をまとめて追加', names.length + '大会：' + names.join('、'));
+  return { added: added, failed: failed };
 }
 
 /**

@@ -146,5 +146,17 @@ r=pr('U010',Object.assign(copy(e1),{removed:['TMOLD000001','TMOLD000003','TMADD0
 db.update('teams',p1,{createdAt:'2020-04-20 10:00:00'}); // 大会の前にボードで作ったチーム
 r=pt('U014','TPAST00001',{team:{id:'TMADD000003',name:'丙',members:['U014'],grade:'棄権'}}); b=A('board',['TPAST00001','U014']).data; ok(r.ok && !b.tournament.archive && b.record.teams.find(x=>x.id==='TMADD000003').canEdit,'add to a normal past tournament');
 r=pt('U006','TPAST00001',{team:{id:p1,name:'甲',members:['U006']}}); ok(!r.ok,'board team stays fixed afterwards');
+// 管理者が大会だけをまとめて追加し、出た人があとから成績を入れる
+const admin=db.all('users').find(u=>u.role==='管理者').id, addT=(u,x)=>A('addPastTournaments',[u,x]);
+const items=[{id:'TBULK000001',name:'一括A',date:'2017-05-01',format:'チーム',teamCount:'１２'},{id:'TBULK000002',name:'一括B',date:'2017-06-01',format:'ペア'},{id:'TBULK000003',name:'一括 A',date:'2017-05-01',format:'チーム'},
+ {id:'TBULK000004',name:'未来',date:'2099-01-01',format:'個人'},{id:'TBULK000005',name:'',date:'2017-07-01',format:'個人'},{id:'TBULK000006',name:'日付なし',date:'',format:'個人'},{id:'TBULK000007',name:'一括C',date:'2017-08-01',format:'個人',teamCount:'0'}];
+r=addT('U012',items); ok(!r.ok && /管理者/.test(r.error),'only admin adds many');
+r=addT(admin,items); ok(r.ok && r.data.added.join()==='TBULK000001,TBULK000002' && r.data.failed.map(x=>x.id.slice(-1)).join()==='3,4,5,6,7','bad rows do not stop good rows '+JSON.stringify(r.data||r.error));
+b=A('board',['TBULK000001','U012']).data; ok(b.tournament.archive && b.tournament.status==='終了' && b.record.teamCount==='12' && !b.record.teams.length,'added without teams');
+c0=cnt(); r=addT(admin,items.slice(0,2)); ok(r.ok && r.data.added.length===2 && cnt()===c0,'resend does not duplicate');
+ok(!addT(admin,Array.from({length:51},()=>items[0])).ok && !addT(admin,[]).ok,'limits');
+r=pt('U012','TBULK000001',{team:{id:'TMBULK00001',members:['U012','U013'],guests:[],grade:'ベスト8'}}); b=A('bootstrap',['U012']).data.tournaments.find(x=>x.id==='TBULK000001'); ok(r.ok && b.record.archive && b.record.recorded===1 && b.record.teams[0].mine,'participant records on it '+(r.error||''));
+r=pr(admin,{id:'TBULK000002',name:'一括B改',date:'2017-06-01',format:'ペア',venue:'公園',teams:[],removed:[]}); ok(r.ok && A('board',['TBULK000002']).data.tournament.venue==='公園','edit a tournament with no teams '+(r.error||''));
+r=pr(admin,{id:'TBULK000002',name:'一括B改',date:'2017-06-01',format:'個人',teams:[],removed:[]}); ok(r.ok && A('board',['TBULK000002']).data.tournament.format==='個人','change format with no teams '+(r.error||''));
 console.log('log rows',db.all('log').length, 'fails',fails);
 process.exit(fails?1:0);
