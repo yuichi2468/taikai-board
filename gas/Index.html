@@ -129,7 +129,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .rs b{font-family:"M PLUS Rounded 1c",sans-serif}.rs .empty{display:block;font-size:13px}
 .rs>div{flex:1}.rs>button{flex:none}
 .rk{flex:none;width:84px;text-align:center;border-radius:8px;padding:4px 6px;font-size:14px;font-weight:700;line-height:1.3;background:var(--restzone)}
-.rk small{display:block;font-size:12px;font-weight:400}.rk.g1{background:#f2c230;color:#2b1d07}.rk.g2{background:#bcc8d6;color:#17212c}.rk.g3{background:#d9935a;color:#2b1505}.rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
+.rk small{display:block;font-size:12px;font-weight:400}.rk.in{background:var(--gozline);color:var(--ink)}.rk.g1{background:#f2c230;color:#2b1d07}.rk.g2{background:#bcc8d6;color:#17212c}.rk.g3{background:#d9935a;color:#2b1505}.rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
 .links{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0}.links a{font-size:14px;font-weight:700;overflow-wrap:anywhere;padding:4px 0}
 .lkrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;margin-bottom:8px}
 .sub{display:grid;grid-template-columns:1fr 1fr;border-bottom:1.5px solid var(--line);margin-bottom:12px}
@@ -881,7 +881,7 @@ var BOOT = <?!= bootJson ?>;
   function shortGrade(x) { return (x.bracket ? x.bracket + 'T ' : '') + plainGrade(x).replace('決勝トーナメント', '決勝T'); }
   function isMedal(x) { return !x.bracket && x.rank && Number(x.rank) <= 3; }
   function badge(x) {
-    return '<span class="rk' + (!x.grade ? ' yet' : isMedal(x) ? ' g' + Number(x.rank) : '') + '">' + (x.grade ? (x.bracket ? '<small>' + esc(x.bracket) + 'T</small>' : '') + esc(shortGrade({ grade: x.grade, rank: x.rank })) + (showRank(x) ? '<small>' + esc(x.rank) + '位</small>' : '') : 'まだ') + '</span>';
+    return '<span class="rk' + (!x.grade ? ' yet' : isMedal(x) ? ' g' + Number(x.rank) : NO_BRACKET.indexOf(x.grade) < 0 ? ' in' : '') + '">' + (x.grade ? (x.bracket ? '<small>' + esc(x.bracket) + 'T</small>' : '') + esc(shortGrade({ grade: x.grade, rank: x.rank })) + (showRank(x) ? '<small>' + esc(x.rank) + '位</small>' : '') : 'まだ') + '</span>';
   }
   function showRank(x) { return x.rank && x.grade !== 'その他' && !fixedRank_(x.grade, x.bracket); }
 
@@ -1139,7 +1139,7 @@ var BOOT = <?!= bootJson ?>;
     ['チームやペアを組む', '<ul><li>「チームを作る（ペアを作る）」を押します。<b>チーム名は空のままでOK</b>です。あとから決められます。</li><li>リーダーはいません。チームのメンバーなら誰でも、追加・確定・名前決めができます。</li><li><b>メンバーを追加</b>：一覧から選んで「追加」。</li><li><b>＋ サークル外の人を追加</b>：名前を入れるだけで追加できます（名前の横に「外」と出ます）。</li><li>人数がそろったら「このチームで確定」。メンバーを変えるときは「確定を解除」します。</li><li>同じ日の大会で入れるチームは、1人1つまでです。</li><li>ほかの人のチームに入りたいときは、そのメンバーに声をかけてください。「出る」と答えておけば「チーム探し中」に名前が出ます。</li></ul>'],
     ['みんなに知らせる', '<ul><li>大会ページのいちばん下の「LINEで共有」で、大会名・日付・締切とリンクを送れます。</li><li>「リンクをコピー」はLINE以外に貼るときに使います。</li></ul>'],
     ['大会を登録する・直す', '<ul><li>大会一覧の「＋ 大会を登録」から、誰でも登録できます。</li><li>同じ日の大会があると黄色い枠で知らせます。同じ大会ならそちらを開き、別の大会ならそのまま登録してください。</li><li>登録した人は、大会ページの下の「大会の管理」で内容を直したり、状態を変えたりできます。</li><li>状態：<b>締切</b>にすると回答やチームを変えられなくなります。<b>終了</b>で「記録」タブに移ります。<b>取消</b>で一覧から消えます。</li></ul>'],
-    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li><b>中位・下位トーナメント</b>：「トーナメント」で中位か下位を選ぶと、「下位トーナメント 優勝」のように残ります。順位は大会全体での順位を入れてください。入賞の回数には数えません。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。管理者は、同じ画面で大会のリンクもまとめて貼れます。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。リンクも一緒に貼れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
+    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li><b>中位・下位トーナメント</b>：「トーナメント」で中位か下位を選ぶと、「下位トーナメント 優勝」のように残ります。順位は大会全体での順位を入れてください。入賞の回数には数えません。</li><li><b>成績の色</b>：上位（本戦）の1位は金、2位は銀、3位は銅です。予選敗退と棄権は灰色、それ以外は緑です。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。管理者は、同じ画面で大会のリンクもまとめて貼れます。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。リンクも一緒に貼れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
     ['よくある質問', '<ul><li><b>ほかの人の変更がすぐ見えない</b>：1分ごと、またはページに戻ったときに最新になります。</li><li><b>「保存中…」「再送信中…」と出る</b>：電波が弱いときに出ます。少し待てば自動で保存されます。</li><li><b>締切後に変えたい</b>：管理者に連絡してください。</li></ul>']
   ];
   function showHelp() {
