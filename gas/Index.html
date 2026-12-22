@@ -129,7 +129,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .rs b{font-family:"M PLUS Rounded 1c",sans-serif}.rs .empty{display:block;font-size:13px}
 .rs>div{flex:1}.rs>button{flex:none}
 .rk{flex:none;width:84px;text-align:center;border-radius:8px;padding:4px 6px;font-size:14px;font-weight:700;line-height:1.3;background:var(--restzone)}
-.rk small{display:block;font-size:12px;font-weight:400}.rk.g{background:var(--wood);color:#2b1d07}.rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
+.rk small{display:block;font-size:12px;font-weight:400}.rk.g1{background:#f2c230;color:#2b1d07}.rk.g2{background:#bcc8d6;color:#17212c}.rk.g3{background:#d9935a;color:#2b1505}.rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
 .links{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0}.links a{font-size:14px;font-weight:700;overflow-wrap:anywhere;padding:4px 0}
 .lkrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;margin-bottom:8px}
 .sub{display:grid;grid-template-columns:1fr 1fr;border-bottom:1.5px solid var(--line);margin-bottom:12px}
@@ -881,7 +881,7 @@ var BOOT = <?!= bootJson ?>;
   function shortGrade(x) { return (x.bracket ? x.bracket + 'T ' : '') + plainGrade(x).replace('決勝トーナメント', '決勝T'); }
   function isMedal(x) { return !x.bracket && x.rank && Number(x.rank) <= 3; }
   function badge(x) {
-    return '<span class="rk' + (!x.grade ? ' yet' : isMedal(x) ? ' g' : '') + '">' + (x.grade ? (x.bracket ? '<small>' + esc(x.bracket) + 'T</small>' : '') + esc(shortGrade({ grade: x.grade, rank: x.rank })) + (showRank(x) ? '<small>' + esc(x.rank) + '位</small>' : '') : 'まだ') + '</span>';
+    return '<span class="rk' + (!x.grade ? ' yet' : isMedal(x) ? ' g' + Number(x.rank) : '') + '">' + (x.grade ? (x.bracket ? '<small>' + esc(x.bracket) + 'T</small>' : '') + esc(shortGrade({ grade: x.grade, rank: x.rank })) + (showRank(x) ? '<small>' + esc(x.rank) + '位</small>' : '') : 'まだ') + '</span>';
   }
   function showRank(x) { return x.rank && x.grade !== 'その他' && !fixedRank_(x.grade, x.bracket); }
 
