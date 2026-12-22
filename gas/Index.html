@@ -121,7 +121,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .tabs .n{display:inline-block;min-width:20px;border-radius:999px;background:var(--red);color:#fff;font-size:12px;line-height:20px;padding:0 6px;margin-left:6px}
 .zone.todo{background:var(--warnbg);border:1px solid var(--wood);margin:0 0 16px}.zone.todo .dot{background:var(--maybe)}.zone.todo .card{margin:8px 0 0;padding:12px 14px}
 .yr{font-size:17px;margin:14px 0 8px}.yr small{color:var(--sub);font-size:13px;margin-left:4px}
-.mo{display:flex;align-items:center;gap:6px;font-size:15px;margin:16px 0 8px;color:var(--grass2)}.mo::after{content:"";flex:1;border-top:1.5px solid var(--line);margin-left:6px}.mo small{color:var(--sub);font-size:13px;font-weight:400}.yr+.mo{margin-top:6px}
+.mo{font-size:15px;margin:10px 0 4px}.mo button{display:flex;align-items:center;gap:6px;width:100%;padding:0 2px;background:transparent;color:var(--grass2)}.mo button::after{content:"";flex:1;border-top:1.5px solid var(--line);margin-left:6px}.mo i{font-style:normal;width:1em}.mo small{color:var(--sub);font-size:13px;font-weight:400}.yr+.mo{margin-top:0}
 .rec{padding:12px 14px}
 .topen{display:block;width:100%;text-align:left;background:transparent;min-height:0;padding:0;border-radius:6px;font-family:"M PLUS Rounded 1c",sans-serif;font-weight:800;font-size:18px;line-height:1.4}
 .topen::after{content:"›";color:var(--sub);margin-left:6px}
@@ -413,6 +413,16 @@ var BOOT = <?!= bootJson ?>;
   function unitOf(t) { return t.format === '個人' ? '人' : t.format === 'ペア' ? 'ペア' : 'チーム'; }
   function countLabel(t) { return t.format === '個人' ? '参加人数' : '参加' + unitOf(t) + '数'; }
 
+  // 閉じた月（「2026-12」の形）は端末に覚えておく
+  function closedMonths() { try { var a = JSON.parse(store('taikaiBoard.closedMonths') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function toggleMonth(m) {
+    var a = closedMonths(), i = a.indexOf(m);
+    if (i < 0) a.push(m); else a.splice(i, 1);
+    store('taikaiBoard.closedMonths', JSON.stringify(a));
+    render();
+    var b = document.querySelector('[data-mo="' + m + '"]'); if (b) b.focus({ preventScroll: true });
+  }
+
   function recordsHtml(past, todo, card) {
     var byDate = function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; };
     var h = '<div class="sub"><button data-sub="by" class="' + (S.sub === 'by' ? 'on' : '') + '" aria-pressed="' + (S.sub === 'by') + '">大会別</button><button data-sub="who" class="' + (S.sub === 'who' ? 'on' : '') + '" aria-pressed="' + (S.sub === 'who') + '">メンバー別</button></div>';
@@ -427,7 +437,7 @@ var BOOT = <?!= bootJson ?>;
           (r.missing ? (r.canRecord ? '<button class="pri" style="width:100%;margin-top:8px" data-rec="' + esc(t.id) + '">成績を入れる</button>' : '<p class="empty" style="margin:4px 0 0">出た人か、大会を登録した人が入れられます。</p>') : '') + '</div>';
       }).join(''));
     }
-    var done = past.filter(function (t) { return t.record && t.record.recorded; }).sort(byDate), year = '', month = '';
+    var done = past.filter(function (t) { return t.record && t.record.recorded; }).sort(byDate), year = '', month = '', closed = closedMonths();
     done.forEach(function (t) {
       var y = String(t.date).slice(0, 4);
       if (y !== year) {
@@ -437,8 +447,10 @@ var BOOT = <?!= bootJson ?>;
       var m = String(t.date).slice(0, 7);
       if (m !== month) {
         month = m;
-        h += '<h4 class="mo">' + Number(m.slice(5)) + '月<small>' + done.filter(function (x) { return String(x.date).slice(0, 7) === m; }).length + '大会</small></h4>';
+        var n = done.filter(function (x) { return String(x.date).slice(0, 7) === m; }).length, shut = closed.indexOf(m) >= 0;
+        h += '<h4 class="mo"><button data-mo="' + esc(m) + '" aria-expanded="' + !shut + '"><i>' + (shut ? '▸' : '▾') + '</i>' + Number(m.slice(5)) + '月<small>' + n + '大会</small></button></h4>';
       }
+      if (closed.indexOf(m) >= 0) return;
       h += '<div class="card rec"><div class="meta">' + esc(fmtDate(t.date)) + ' · ' + esc(fmtLabel(t.format)) + (t.record.teamCount ? ' · ' + esc(t.record.teamCount + unitOf(t)) + '参加' : '') + '</div>' +
         '<button class="topen" data-open="' + esc(t.id) + '">' + esc(t.name) + '</button>' + linksHtml(t.links) + myResultsHtml(t) + '</div>';
     });
@@ -1088,7 +1100,7 @@ var BOOT = <?!= bootJson ?>;
     ['チームやペアを組む', '<ul><li>「チームを作る（ペアを作る）」を押します。<b>チーム名は空のままでOK</b>です。あとから決められます。</li><li>リーダーはいません。チームのメンバーなら誰でも、追加・確定・名前決めができます。</li><li><b>メンバーを追加</b>：一覧から選んで「追加」。</li><li><b>＋ サークル外の人を追加</b>：名前を入れるだけで追加できます（名前の横に「外」と出ます）。</li><li>人数がそろったら「このチームで確定」。メンバーを変えるときは「確定を解除」します。</li><li>同じ日の大会で入れるチームは、1人1つまでです。</li><li>ほかの人のチームに入りたいときは、そのメンバーに声をかけてください。「出る」と答えておけば「チーム探し中」に名前が出ます。</li></ul>'],
     ['みんなに知らせる', '<ul><li>大会ページのいちばん下の「LINEで共有」で、大会名・日付・締切とリンクを送れます。</li><li>「リンクをコピー」はLINE以外に貼るときに使います。</li></ul>'],
     ['大会を登録する・直す', '<ul><li>大会一覧の「＋ 大会を登録」から、誰でも登録できます。</li><li>同じ日の大会があると黄色い枠で知らせます。同じ大会ならそちらを開き、別の大会ならそのまま登録してください。</li><li>登録した人は、大会ページの下の「大会の管理」で内容を直したり、状態を変えたりできます。</li><li>状態：<b>締切</b>にすると回答やチームを変えられなくなります。<b>終了</b>で「記録」タブに移ります。<b>取消</b>で一覧から消えます。</li></ul>'],
-    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
+    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
     ['よくある質問', '<ul><li><b>ほかの人の変更がすぐ見えない</b>：1分ごと、またはページに戻ったときに最新になります。</li><li><b>「保存中…」「再送信中…」と出る</b>：電波が弱いときに出ます。少し待てば自動で保存されます。</li><li><b>締切後に変えたい</b>：管理者に連絡してください。</li></ul>']
   ];
   function showHelp() {
@@ -1119,6 +1131,7 @@ var BOOT = <?!= bootJson ?>;
     if (d.open) { S.showForm = false; S.editT = null; return openBoard(d.open); }
     if (d.tab) { S.tab = d.tab; S.showForm = false; S.editT = null; return render(); }
     if (d.rec) return S.board && S.view === 'board' && S.board.tournament.archive && S.board.tournament.canManage ? openPast(S.board) : openRecord(d.rec);
+    if (d.mo) return toggleMonth(d.mo);
     if (d.sub) { S.sub = d.sub; return render(); }
     if (el.id === 'newPast') return openPast();
     if (el.id === 'openBulk') return openBulk();
