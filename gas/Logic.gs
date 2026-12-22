@@ -255,7 +255,6 @@ function recordView_(db, t, me) {
     var late = past && (archive || isLateTeam_(t, x.tm)); // 大会のあとに記録したチーム
     x.mine = !!me && x.people.some(function (p) { return p.id === me.id; });
     x.canEdit = late && !!me && (x.mine || canManageTournament_(me, t));
-    x.canJoin = late && !!me && !x.mine && (x.people.length < pastMax_(t) || x.people.some(function (p) { return !p.id && normName_(p.name) === normName_(me.name); }));
     delete x.tm;
   });
   teams.sort(function (a, b) { return sortKey(a) - sortKey(b) || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0); });
@@ -474,26 +473,6 @@ function apiSavePastTeam(db, actorId, tid, data) {
   if (patch.teamCount !== undefined) db.update('tournaments', tid, patch);
   log_(db, actor, was ? '過去のチームを修正' : '過去の大会にチームを追加', t.name + '：' + c.teams[0].label);
   return { teamId: teamId };
-}
-
-/** 「自分も出た」：終わった大会にすでにあるチームへ、自分を足す */
-function apiJoinPastTeam(db, actorId, teamId) {
-  var actor = requireUser_(db, actorId);
-  var team = findById_(db, 'teams', teamId);
-  if (!team || team.status !== TEAM_STATUS.DONE) fail_('チームが見つかりません。');
-  var t = requireTournament_(db, team.tournamentId);
-  if (isMemberOf_(db, teamId, actor.id)) return {};
-  if (!isPast_(db, t) || !(isArchive_(db, t) || isLateTeam_(t, team))) fail_('このチームには入れません。メンバーを直したいときは管理者に連絡してください。');
-  var mine = joinedInTournament_(db, t.id, actor.id);
-  if (mine) fail_('もう「' + teamLabel_(db, mine.team) + '」に入っています。');
-  var members = joinedMembers_(db, teamId);
-  // 名前だけで入れてあった本人なら、置き換える
-  var same = members.filter(function (m) { return isGuest_(m) && normName_(m.userName) === normName_(actor.name); })[0];
-  if (!same && members.length >= pastMax_(t)) fail_('このチームはもう' + pastMax_(t) + '人います。');
-  if (same) db.update('team_members', same.id, { status: M_STATUS.LEFT });
-  db.insert('team_members', { id: db.newId('M'), teamId: teamId, tournamentId: t.id, userId: actor.id, userName: actor.name, status: M_STATUS.JOINED, createdAt: db.now() });
-  log_(db, actor, '過去のチームに参加', t.name + '：' + teamLabel_(db, team));
-  return {};
 }
 
 function pastMax_(t) { return t.format === FORMAT.SOLO ? 1 : t.format === FORMAT.PAIR ? 2 : 5; }
