@@ -121,6 +121,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .tabs .n{display:inline-block;min-width:20px;border-radius:999px;background:var(--red);color:#fff;font-size:12px;line-height:20px;padding:0 6px;margin-left:6px}
 .zone.todo{background:var(--warnbg);border:1px solid var(--wood);margin:0 0 16px}.zone.todo .dot{background:var(--maybe)}.zone.todo .card{margin:8px 0 0;padding:12px 14px}
 .yr{font-size:17px;margin:14px 0 8px}.yr small{color:var(--sub);font-size:13px;margin-left:4px}
+.mo{display:flex;align-items:center;gap:6px;font-size:15px;margin:16px 0 8px;color:var(--grass2)}.mo::after{content:"";flex:1;border-top:1.5px solid var(--line);margin-left:6px}.mo small{color:var(--sub);font-size:13px;font-weight:400}.yr+.mo{margin-top:6px}
 .rec{padding:12px 14px}
 .topen{display:block;width:100%;text-align:left;background:transparent;min-height:0;padding:0;border-radius:6px;font-family:"M PLUS Rounded 1c",sans-serif;font-weight:800;font-size:18px;line-height:1.4}
 .topen::after{content:"›";color:var(--sub);margin-left:6px}
@@ -426,12 +427,17 @@ var BOOT = <?!= bootJson ?>;
           (r.missing ? (r.canRecord ? '<button class="pri" style="width:100%;margin-top:8px" data-rec="' + esc(t.id) + '">成績を入れる</button>' : '<p class="empty" style="margin:4px 0 0">出た人か、大会を登録した人が入れられます。</p>') : '') + '</div>';
       }).join(''));
     }
-    var done = past.filter(function (t) { return t.record && t.record.recorded; }).sort(byDate), year = '';
+    var done = past.filter(function (t) { return t.record && t.record.recorded; }).sort(byDate), year = '', month = '';
     done.forEach(function (t) {
       var y = String(t.date).slice(0, 4);
       if (y !== year) {
         year = y;
         h += '<h3 class="yr">' + esc(y) + '年<small>' + done.filter(function (x) { return String(x.date).slice(0, 4) === y; }).length + '大会</small></h3>';
+      }
+      var m = String(t.date).slice(0, 7);
+      if (m !== month) {
+        month = m;
+        h += '<h4 class="mo">' + Number(m.slice(5)) + '月<small>' + done.filter(function (x) { return String(x.date).slice(0, 7) === m; }).length + '大会</small></h4>';
       }
       h += '<div class="card rec"><div class="meta">' + esc(fmtDate(t.date)) + ' · ' + esc(fmtLabel(t.format)) + (t.record.teamCount ? ' · ' + esc(t.record.teamCount + unitOf(t)) + '参加' : '') + '</div>' +
         '<button class="topen" data-open="' + esc(t.id) + '">' + esc(t.name) + '</button>' + linksHtml(t.links) + myResultsHtml(t) + '</div>';
