@@ -129,7 +129,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .rs b{font-family:"M PLUS Rounded 1c",sans-serif}.rs .empty{display:block;font-size:13px}
 .rs>div{flex:1}.rs>button{flex:none}
 .rk{flex:none;width:84px;text-align:center;border-radius:8px;padding:4px 6px;font-size:14px;font-weight:700;line-height:1.3;background:var(--restzone)}
-.rk small{display:block;font-size:12px;font-weight:400}.rk.g{background:var(--wood);color:#2b1d07}.rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
+.rk small{display:block;font-size:12px;font-weight:400}.rk.g1{background:#f2c230;color:#2b1d07}.rk.g2{background:#bcc8d6;color:#17212c}.rk.g3{background:#d9935a;color:#2b1505}.rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
 .links{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0}.links a{font-size:14px;font-weight:700;overflow-wrap:anywhere;padding:4px 0}
 .lkrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;margin-bottom:8px}
 .sub{display:grid;grid-template-columns:1fr 1fr;border-bottom:1.5px solid var(--line);margin-bottom:12px}
@@ -483,7 +483,7 @@ var BOOT = <?!= bootJson ?>;
     var graded = list.filter(function (r) { return r.x.grade; });
     var best = graded.slice().sort(function (a, b) { return a.x.order - b.x.order; })[0];
     var st = function (v, l) { return '<div class="st"><b>' + esc(v) + '</b><span>' + l + '</span></div>'; };
-    return h + '<div class="stats">' + st(list.length, '出場') + st(graded.filter(function (r) { return r.x.rank && Number(r.x.rank) <= 3; }).length, '入賞（3位以内）') +
+    return h + '<div class="stats">' + st(list.length, '出場') + st(graded.filter(function (r) { return isMedal(r.x); }).length, '入賞（3位以内）') +
       st(best ? shortGrade(best.x) : 'まだ', '最高成績') + '</div><div class="card" style="padding:4px 14px">' +
       list.map(function (r) {
         return '<div class="hs"><div><span class="empty">' + esc(String(r.t.date).replace(/-0?/g, '/')) + (r.t.record.teamCount ? ' · ' + esc(r.t.record.teamCount + unitOf(r.t)) : '') + '</span>' +
@@ -633,9 +633,8 @@ var BOOT = <?!= bootJson ?>;
         x.guests.map(function (g, i) { return '<button class="pk on" data-bgdel="' + i + '" aria-label="' + esc(g) + 'を外す">✓ ' + esc(g) + '（外）</button>'; }).join('') +
         (full ? '' : '<select class="pk bm" aria-label="ほかの人を選ぶ"><option value="">' + (ids.length ? 'ほかの人' : 'メンバーを選ぶ') + '</option>' + rest.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + '</option>'; }).join('') + '<option value="+">＋ 一覧にいない人</option></select>') + '</div>';
     }
-    h += '<div class="grid2"><div><label>成績</label><select class="bg" aria-label="成績"><option value="">選んでください</option>' + GRADES.map(function (g) { return '<option' + (g === x.grade ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div>' +
-      '<div><label>順位（任意）</label><input class="br" aria-label="順位" inputmode="numeric" maxlength="4" placeholder="例：12" value="' + esc(x.rank) + '"' + (GRADE_RANK[x.grade] ? ' disabled' : '') + '></div></div>';
-    if (kind === 'new' && !solo) h += '<label>' + unitOf(t) + '名（任意）</label><input class="bn" aria-label="' + unitOf(t) + '名" maxlength="30" value="' + esc(x.name) + '">';
+    h += '<div class="grid2">' + gradeFields(x, 'b', '選んでください') +
+      (kind === 'new' && !solo ? '<div><label>' + unitOf(t) + '名（任意）</label><input class="bn" aria-label="' + unitOf(t) + '名" maxlength="30" value="' + esc(x.name) + '"></div>' : '') + '</div>';
     return h;
   }
   // すぐ上で入力している大会のメンバー（この大会に入れられるときだけ）
@@ -679,8 +678,8 @@ var BOOT = <?!= bootJson ?>;
     var links = linkReady();
     bulkReady().forEach(function (t) {
       var d = B.drafts[t.id], x = d.team;
-      if (bulkKind(t) === 'grade') send(t, d, B.drafts, 'bulk', 'saveResults', [S.me.id, t.id, { results: [{ teamId: t.record.teams.filter(function (m) { return m.mine; })[0].id, grade: x.grade, rank: x.rank, note: '' }] }]);
-      else send(t, d, B.drafts, 'bulk', 'savePastTeam', [S.me.id, t.id, { team: { id: x.id, name: x.name, members: x.members.slice(), guests: x.guests.slice(), grade: x.grade, rank: x.rank, note: '' } }]);
+      if (bulkKind(t) === 'grade') send(t, d, B.drafts, 'bulk', 'saveResults', [S.me.id, t.id, { results: [{ teamId: t.record.teams.filter(function (m) { return m.mine; })[0].id, grade: x.grade, bracket: x.bracket || '', rank: x.rank, note: '' }] }]);
+      else send(t, d, B.drafts, 'bulk', 'savePastTeam', [S.me.id, t.id, { team: { id: x.id, name: x.name, members: x.members.slice(), guests: x.guests.slice(), grade: x.grade, bracket: x.bracket || '', rank: x.rank, note: '' } }]);
     });
     links.forEach(function (t) {
       var l = B.links[t.id], had = t.links.some(function (o) { return o.url === l.url; });
@@ -761,9 +760,9 @@ var BOOT = <?!= bootJson ?>;
   }
 
   // ───── 過去の大会を記録する ─────
-  function newPastTeam() { return { id: newClientId('TM'), name: '', members: [], guests: [], grade: '', rank: '', note: '' }; }
+  function newPastTeam() { return { id: newClientId('TM'), name: '', members: [], guests: [], grade: '', bracket: '', rank: '', note: '' }; }
   function pastTeamOf(x) {
-    return { id: x.id, name: x.name, grade: x.grade, rank: x.rank, note: x.note,
+    return { id: x.id, name: x.name, grade: x.grade, bracket: x.bracket, rank: x.rank, note: x.note,
       members: x.people.filter(function (p) { return p.id; }).map(function (p) { return p.id; }), guests: x.people.filter(function (p) { return !p.id; }).map(function (p) { return p.name; }) };
   }
   // すでにある大会に1チームだけ足す・直す。teamId がなければ、自分が入った新しいチームから始める
@@ -834,8 +833,7 @@ var BOOT = <?!= bootJson ?>;
         '<label>' + (solo ? '名前' : 'メンバー') + '</label>' + (chips ? '<div class="slots">' + chips + '</div>' : '') +
         (n < max ? '<select class="pm" aria-label="メンバーを一覧から選ぶ"><option value="">一覧から選ぶ</option>' + S.users.filter(function (u) { return !used[u.id]; }).map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + '</option>'; }).join('') + '</select>' +
           '<div class="row" style="margin-top:8px"><button type="button" class="sm ghost" data-pguest="' + i + '">＋ 一覧にいない人を名前で入れる</button></div>' : '') +
-        '<div class="grid2"><div><label>成績</label><select class="rg" aria-label="成績"><option value="">まだ入れない</option>' + GRADES.map(function (g) { return '<option' + (g === x.grade ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div>' +
-        '<div><label>順位（任意）</label><input class="rr" aria-label="順位" inputmode="numeric" maxlength="4" placeholder="例：12" value="' + esc(x.rank) + '"' + (GRADE_RANK[x.grade] ? ' disabled' : '') + '></div></div>' +
+        '<div class="grid2">' + gradeFields(x, 'r', 'まだ入れない') + '</div>' +
         '<label>ひとこと（任意）</label><input class="rn" aria-label="ひとこと" maxlength="100" placeholder="例：初入賞" value="' + esc(x.note) + '"></div>';
     }).join('');
     if ($('ptAdd')) $('ptAdd').textContent = '＋ ' + (solo ? '出た人' : unit) + 'を足す';
@@ -850,7 +848,7 @@ var BOOT = <?!= bootJson ?>;
     [].forEach.call(document.querySelectorAll('[data-pt]'), function (el) {
       var x = p.teams[+el.dataset.pt], n = el.querySelector('.pn');
       if (n) x.name = n.value.trim();
-      x.grade = el.querySelector('.rg').value; x.rank = el.querySelector('.rr').value.trim(); x.note = el.querySelector('.rn').value.trim();
+      x.grade = el.querySelector('.rg').value; x.bracket = el.querySelector('.rb').value; x.rank = el.querySelector('.rr').value.trim(); x.note = el.querySelector('.rn').value.trim();
     });
     return p;
   }
@@ -862,12 +860,30 @@ var BOOT = <?!= bootJson ?>;
     }).join('') + '</div>' : '';
   }
 
-  function gradeText(x) { return x.grade === 'その他' && x.rank ? x.rank + '位' : x.grade; }
-  function shortGrade(x) { return gradeText(x).replace('決勝トーナメント', '決勝T'); }
-  function badge(x) {
-    return '<span class="rk' + (!x.grade ? ' yet' : x.rank && Number(x.rank) <= 3 ? ' g' : '') + '">' + (x.grade ? esc(shortGrade(x)) + (showRank(x) ? '<small>' + esc(x.rank) + '位</small>' : '') : 'まだ') + '</span>';
+  // 成績・トーナメント・順位の欄。3つの画面で同じものを使う。c は class の頭文字（まとめて記録する：b、ほか：r）
+  function gradeFields(x, c, none) {
+    return '<div><label>成績</label><select class="' + c + 'g" aria-label="成績"><option value="">' + none + '</option>' + GRADES.map(function (g) { return '<option' + (g === x.grade ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div>' +
+      '<div><label>トーナメント</label><select class="' + c + 'b" aria-label="トーナメント"' + (NO_BRACKET.indexOf(x.grade) >= 0 ? ' disabled' : '') + '><option value="">上位（本戦）</option>' + BRACKETS.map(function (b) { return '<option' + (b === x.bracket ? ' selected' : '') + '>' + b + '</option>'; }).join('') + '</select></div>' +
+      '<div><label>順位（任意）</label><input class="' + c + 'r" aria-label="順位" inputmode="numeric" maxlength="4" placeholder="例：12" value="' + esc(x.rank) + '"' + (fixedRank_(x.grade, x.bracket) ? ' disabled' : '') + '></div>';
   }
-  function showRank(x) { return x.rank && ['優勝', '準優勝', '3位', 'その他'].indexOf(x.grade) < 0; }
+  // 成績かトーナメントを変えたとき。本戦の優勝・準優勝・3位は順位を自動で入れる
+  function syncGrade(box, c) {
+    var g = box.querySelector('.' + c + 'g').value, b = box.querySelector('.' + c + 'b'), n = box.querySelector('.' + c + 'r');
+    b.disabled = NO_BRACKET.indexOf(g) >= 0; if (b.disabled) b.value = '';
+    var fix = fixedRank_(g, b.value);
+    if (fix) n.value = fix; else if (n.disabled) n.value = '';
+    n.disabled = !!fix;
+    return { grade: g, bracket: b.value, rank: n.value.trim() };
+  }
+
+  function gradeText(x) { return (x.bracket ? x.bracket + 'トーナメント' : '') + plainGrade(x); }
+  function plainGrade(x) { return x.grade === 'その他' && x.rank ? x.rank + '位' : x.bracket ? x.grade.replace('決勝トーナメント', '') : x.grade; }
+  function shortGrade(x) { return (x.bracket ? x.bracket + 'T ' : '') + plainGrade(x).replace('決勝トーナメント', '決勝T'); }
+  function isMedal(x) { return !x.bracket && x.rank && Number(x.rank) <= 3; }
+  function badge(x) {
+    return '<span class="rk' + (!x.grade ? ' yet' : isMedal(x) ? ' g' + Number(x.rank) : '') + '">' + (x.grade ? (x.bracket ? '<small>' + esc(x.bracket) + 'T</small>' : '') + esc(shortGrade({ grade: x.grade, rank: x.rank })) + (showRank(x) ? '<small>' + esc(x.rank) + '位</small>' : '') : 'まだ') + '</span>';
+  }
+  function showRank(x) { return x.rank && x.grade !== 'その他' && !fixedRank_(x.grade, x.bracket); }
 
   function resultsHtml(t, r, tools) {
     return r.teams.map(function (x) {
@@ -906,10 +922,8 @@ var BOOT = <?!= bootJson ?>;
       '<form id="rf" novalidate><h3 class="r" style="margin:0 0 8px">成績を入れる</h3>' +
       '<div class="card"><label for="r_cnt" style="margin-top:0">' + countLabel(t) + '（大会全体・任意）</label><div class="row"><input id="r_cnt" inputmode="numeric" maxlength="4" style="width:110px" value="' + esc(r.teamCount) + '"><span>' + unitOf(t) + '</span></div>' + linksInput(t.links) + '</div>' +
       r.teams.map(function (x, i) {
-        var auto = !!GRADE_RANK[x.grade];
         return '<div class="card" data-rteam="' + esc(x.id) + '"><b class="r">' + esc(x.label) + '</b>' + (x.named && t.format !== '個人' ? ' <span class="empty">' + esc(x.members.join('・')) + '</span>' : '') +
-          '<div class="grid2"><div><label for="r_g' + i + '">成績</label><select class="rg" id="r_g' + i + '"><option value="">まだ入れない</option>' + GRADES.map(function (g) { return '<option' + (g === x.grade ? ' selected' : '') + '>' + g + '</option>'; }).join('') + '</select></div>' +
-          '<div><label for="r_r' + i + '">順位（任意）</label><input class="rr" id="r_r' + i + '" inputmode="numeric" maxlength="4" placeholder="例：12" value="' + esc(x.rank) + '"' + (auto ? ' disabled' : '') + '></div></div>' +
+          '<div class="grid2">' + gradeFields(x, 'r', 'まだ入れない') + '</div>' +
           '<label for="r_n' + i + '">ひとこと（任意）</label><input class="rn" id="r_n' + i + '" maxlength="100" placeholder="例：初入賞" value="' + esc(x.note) + '"></div>';
       }).join('') +
       (r.teams.length ? '' : '<p class="empty">確定した' + (t.format === 'ペア' ? 'ペア' : 'チーム') + 'がありません。大会のページで確定すると、成績を入れられます。</p>') +
@@ -926,8 +940,8 @@ var BOOT = <?!= bootJson ?>;
     var links = readLinks();
     if (JSON.stringify(links) !== JSON.stringify(b.tournament.links)) data.links = links;
     [].forEach.call(document.querySelectorAll('[data-rteam]'), function (el) {
-      var x = byId[el.dataset.rteam], v = { teamId: x.id, grade: el.querySelector('.rg').value, rank: el.querySelector('.rr').value.trim(), note: el.querySelector('.rn').value.trim() };
-      if (v.grade !== x.grade || v.rank !== x.rank || v.note !== x.note) data.results.push(v);
+      var x = byId[el.dataset.rteam], v = { teamId: x.id, grade: el.querySelector('.rg').value, bracket: el.querySelector('.rb').value, rank: el.querySelector('.rr').value.trim(), note: el.querySelector('.rn').value.trim() };
+      if (v.grade !== x.grade || v.bracket !== x.bracket || v.rank !== x.rank || v.note !== x.note) data.results.push(v);
     });
     return data;
   }
@@ -1125,7 +1139,7 @@ var BOOT = <?!= bootJson ?>;
     ['チームやペアを組む', '<ul><li>「チームを作る（ペアを作る）」を押します。<b>チーム名は空のままでOK</b>です。あとから決められます。</li><li>リーダーはいません。チームのメンバーなら誰でも、追加・確定・名前決めができます。</li><li><b>メンバーを追加</b>：一覧から選んで「追加」。</li><li><b>＋ サークル外の人を追加</b>：名前を入れるだけで追加できます（名前の横に「外」と出ます）。</li><li>人数がそろったら「このチームで確定」。メンバーを変えるときは「確定を解除」します。</li><li>同じ日の大会で入れるチームは、1人1つまでです。</li><li>ほかの人のチームに入りたいときは、そのメンバーに声をかけてください。「出る」と答えておけば「チーム探し中」に名前が出ます。</li></ul>'],
     ['みんなに知らせる', '<ul><li>大会ページのいちばん下の「LINEで共有」で、大会名・日付・締切とリンクを送れます。</li><li>「リンクをコピー」はLINE以外に貼るときに使います。</li></ul>'],
     ['大会を登録する・直す', '<ul><li>大会一覧の「＋ 大会を登録」から、誰でも登録できます。</li><li>同じ日の大会があると黄色い枠で知らせます。同じ大会ならそちらを開き、別の大会ならそのまま登録してください。</li><li>登録した人は、大会ページの下の「大会の管理」で内容を直したり、状態を変えたりできます。</li><li>状態：<b>締切</b>にすると回答やチームを変えられなくなります。<b>終了</b>で「記録」タブに移ります。<b>取消</b>で一覧から消えます。</li></ul>'],
-    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。管理者は、同じ画面で大会のリンクもまとめて貼れます。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。リンクも一緒に貼れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
+    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li><b>中位・下位トーナメント</b>：「トーナメント」で中位か下位を選ぶと、「下位トーナメント 優勝」のように残ります。順位は大会全体での順位を入れてください。入賞の回数には数えません。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。管理者は、同じ画面で大会のリンクもまとめて貼れます。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。リンクも一緒に貼れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
     ['よくある質問', '<ul><li><b>ほかの人の変更がすぐ見えない</b>：1分ごと、またはページに戻ったときに最新になります。</li><li><b>「保存中…」「再送信中…」と出る</b>：電波が弱いときに出ます。少し待てば自動で保存されます。</li><li><b>締切後に変えたい</b>：管理者に連絡してください。</li></ul>']
   ];
   function showHelp() {
@@ -1166,7 +1180,7 @@ var BOOT = <?!= bootJson ?>;
     if (d.byear) { S.bulk.year = d.byear; return render(); }
     var bt = el.closest('[data-bt]'), btid = bt && bt.dataset.bt, dr = btid && S.bulk.drafts[btid];
     if (d.bopen) {
-      S.bulk.drafts[btid] = { team: { id: newClientId('TM'), name: '', members: [S.me.id], guests: [], grade: '', rank: '' } };
+      S.bulk.drafts[btid] = { team: { id: newClientId('TM'), name: '', members: [S.me.id], guests: [], grade: '', bracket: '', rank: '' } };
       bulkChanged(btid); bt.querySelector('button,select').focus({ preventScroll: true });
       return;
     }
@@ -1311,11 +1325,9 @@ var BOOT = <?!= bootJson ?>;
     if (bt) {
       if (e.target.classList.contains('bl')) return;
       var bid = bt.dataset.bt, x = S.bulk.drafts[bid].team;
-      if (e.target.classList.contains('bg')) {
-        var fix = GRADE_RANK[e.target.value], r0 = bt.querySelector('.br');
-        x.grade = e.target.value;
-        if (fix) r0.value = fix; else if (r0.disabled) r0.value = '';
-        r0.disabled = !!fix; x.rank = r0.value.trim();
+      if (e.target.classList.contains('bg') || e.target.classList.contains('bb')) {
+        var v = syncGrade(bt, 'b');
+        x.grade = v.grade; x.bracket = v.bracket; x.rank = v.rank;
         keepBulk(); bulkFoot();
       } else if (e.target.classList.contains('bm') && e.target.value === '+') {
         e.target.value = '';
@@ -1336,12 +1348,7 @@ var BOOT = <?!= bootJson ?>;
       readPast().teams[+e.target.closest('[data-pt]').dataset.pt].members.push(e.target.value);
       return drawTeams();
     }
-    if (e.target.classList.contains('rg')) {
-      // 優勝・準優勝・3位は順位を自動で入れる
-      var rr = e.target.closest('[data-rteam],[data-pt]').querySelector('.rr'), fixed = GRADE_RANK[e.target.value];
-      if (fixed) rr.value = fixed; else if (rr.disabled) rr.value = '';
-      rr.disabled = !!fixed;
-    }
+    if (e.target.classList.contains('rg') || e.target.classList.contains('rb')) syncGrade(e.target.closest('[data-rteam],[data-pt]'), 'r');
     if (e.target.id === 'f_format') {
       var f = e.target.value; $('f_minmax').style.display = f === 'チーム' ? '' : 'none';
     }

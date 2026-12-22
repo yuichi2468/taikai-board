@@ -164,5 +164,13 @@ r=A('saveResults',[admin,'TBULK000011',{links:[{name:'',url:'https://example.com
 // 1回戦敗退・2回戦敗退
 r=pr('U010',{id:'TROUND00001',name:'回戦',date:'2016-05-01',format:'個人',teams:[{members:['U003'],grade:'予選敗退'},{members:['U004'],grade:'1回戦敗退'},{members:['U005'],grade:'2回戦敗退'},{members:['U006'],grade:'ベスト16'},{members:['U007'],grade:'準決勝敗退'},{members:['U008'],grade:'3位'}]});
 ok(r.ok && A('board',['TROUND00001']).data.record.teams.map(x=>x.grade).join()==='3位,準決勝敗退,ベスト16,2回戦敗退,1回戦敗退,予選敗退','round grades are saved and sorted '+(r.error||''));
+// 中位・下位トーナメント
+r=pr('U010',{id:'TBRACK00001',name:'下位あり',date:'2016-06-01',format:'個人',teams:[{id:'TMBRK000001',members:['U003'],grade:'予選敗退',bracket:'中位'},{members:['U004'],grade:'優勝',bracket:'下位'},{members:['U005'],grade:'準優勝',bracket:'中位'},{members:['U006'],grade:'1回戦敗退',bracket:''},{members:['U007'],grade:'優勝',bracket:'中位',rank:'17'},{id:'TMBRK000006',members:['U008'],grade:'優勝',bracket:''}]});
+b=A('board',['TBRACK00001']).data; const bt=()=>A('board',['TBRACK00001']).data.record.teams.map(x=>x.bracket+x.grade+x.rank).join();
+ok(r.ok && bt()==='優勝1,1回戦敗退,中位優勝17,中位準優勝,下位優勝,予選敗退','brackets are saved and sorted '+(r.error||bt()));
+const low=b.record.teams.find(x=>x.bracket==='下位').id;
+r=A('saveResults',['U004','TBRACK00001',{results:[{teamId:low,grade:'ベスト4',rank:'',note:''}]}]); ok(r.ok && /下位ベスト4/.test(bt()),'old screen keeps the bracket '+(r.error||bt()));
+r=A('saveResults',['U004','TBRACK00001',{results:[{teamId:low,grade:'優勝',bracket:'',rank:'',note:''}]}]); ok(r.ok && !/下位/.test(bt()) && /優勝1,優勝1/.test(bt()),'back to the main bracket '+bt());
+ok(!A('saveResults',['U004','TBRACK00001',{results:[{teamId:low,grade:'優勝',bracket:'謎',rank:'',note:''}]}]).ok,'unknown bracket is refused');
 console.log('log rows',db.all('log').length, 'fails',fails);
 process.exit(fails?1:0);
