@@ -404,7 +404,7 @@ var BOOT = <?!= bootJson ?>;
     var mine = todo.filter(function (t) { return t.record.canRecord; }).length;
     var tabs = '<div class="tabs"><button data-tab="up" class="' + (S.tab === 'up' ? 'on' : '') + '" aria-pressed="' + (S.tab === 'up') + '">これから</button>' +
       '<button data-tab="rec" class="' + (S.tab === 'rec' ? 'on' : '') + '" aria-pressed="' + (S.tab === 'rec') + '">記録' + (mine ? '<span class="n" title="成績を入れられる大会">' + mine + '</span>' : '') + '</button></div>';
-    if (S.tab === 'rec' && !S.showForm) return tabs + recordsHtml(past, todo, card);
+    if (S.tab === 'rec' && !S.showForm) return tabs + recordsHtml(past, todo);
     return tabs + admin + '<div class="tlist">' + (up.map(card).join('') || '<p class="empty">開催予定の大会はまだありません。</p>') + '</div>';
   }
 
@@ -423,7 +423,7 @@ var BOOT = <?!= bootJson ?>;
     var b = document.querySelector('[data-mo="' + m + '"]'); if (b) b.focus({ preventScroll: true });
   }
 
-  function recordsHtml(past, todo, card) {
+  function recordsHtml(past, todo) {
     var byDate = function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; };
     var h = '<div class="sub"><button data-sub="by" class="' + (S.sub === 'by' ? 'on' : '') + '" aria-pressed="' + (S.sub === 'by') + '">大会別</button><button data-sub="who" class="' + (S.sub === 'who' ? 'on' : '') + '" aria-pressed="' + (S.sub === 'who') + '">メンバー別</button></div>';
     if (S.sub === 'who') return h + memberHtml(past.slice().sort(byDate));
@@ -437,7 +437,8 @@ var BOOT = <?!= bootJson ?>;
           (r.missing ? (r.canRecord ? '<button class="pri" style="width:100%;margin-top:8px" data-rec="' + esc(t.id) + '">成績を入れる</button>' : '<p class="empty" style="margin:4px 0 0">出た人か、大会を登録した人が入れられます。</p>') : '') + '</div>';
       }).join(''));
     }
-    var done = past.filter(function (t) { return t.record && t.record.recorded; }).sort(byDate), year = '', month = '', closed = closedMonths();
+    // まだ誰も記録していない大会も並べる（成績待ちの大会は、上の「成績がまだの大会」に出る）
+    var done = past.filter(function (t) { return t.record && (t.record.recorded || (!t.record.teams.length && !t.record.openTeams)); }).sort(byDate), year = '', month = '', closed = closedMonths();
     done.forEach(function (t) {
       var y = String(t.date).slice(0, 4);
       if (y !== year) {
@@ -455,13 +456,6 @@ var BOOT = <?!= bootJson ?>;
         '<button class="topen" data-open="' + esc(t.id) + '">' + esc(t.name) + '</button>' + linksHtml(t.links) + myResultsHtml(t) + '</div>';
     });
     if (!done.length) h += '<p class="empty">まだ記録はありません。大会が終わって成績を入れると、ここに並びます。</p>';
-    var none = past.filter(function (t) { return t.record && !t.record.teams.length && !t.record.openTeams; }).sort(byDate);
-    var wait = none.filter(function (t) { return t.record.archive; });
-    none = none.filter(function (t) { return !t.record.archive; });
-    if (wait.length) h += '<details class="sec"><summary>まだ誰も記録していない大会（' + wait.length + '）</summary><div class="tlist" style="margin-top:8px">' + wait.map(function (t) {
-      return '<button class="card" data-open="' + esc(t.id) + '"><span class="meta">' + esc(yearOf(t)) + '年' + esc(fmtDate(t.date)) + ' · ' + esc(fmtLabel(t.format)) + '</span><p class="tname">' + esc(t.name) + '</p></button>';
-    }).join('') + '</div></details>';
-    if (none.length) h += '<details class="sec"><summary>出場がなかった大会（' + none.length + '）</summary><div class="tlist" style="margin-top:8px">' + none.map(card).join('') + '</div></details>';
     return h;
   }
 
@@ -857,6 +851,7 @@ var BOOT = <?!= bootJson ?>;
   function myResultsHtml(t) {
     var mine = t.record.teams.filter(function (x) { return x.mine; });
     var others = t.record.teams.filter(function (x) { return !x.mine && x.grade; }).length;
+    if (!t.record.recorded && !mine.length) return '<p class="empty" style="margin:6px 0 0">まだ記録がありません</p>';
     return resultsHtml(t, { teams: mine }) + (others ? '<p class="empty" style="margin:6px 0 0">' + (mine.length ? 'ほかに' : '') + others + unitOf(t) + 'の記録があります</p>' : '');
   }
 
