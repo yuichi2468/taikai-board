@@ -134,7 +134,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .rs>div{flex:1}.rs>button{flex:none}
 .rk{flex:none;width:84px;text-align:center;border-radius:8px;padding:4px 5px;font-size:14px;font-weight:700;line-height:1.3;background:var(--bg);color:var(--sub);border:1px solid var(--line)}
 .rk small{display:block;font-size:12px;font-weight:400}.rk.in{background:var(--gozone);color:var(--ok);border-color:var(--okline)}
-.rk.g1{background:linear-gradient(135deg,#ffe07a,#eeb111);color:#3a2700;border-color:#d39a0a}.rk.g2{background:linear-gradient(135deg,#f3f5f8,#b3bcc8);color:#1d2630;border-color:#98a3b0}.rk.g3{background:linear-gradient(135deg,#f0bd93,#c67a42);color:#351804;border-color:#ad6632}
+.rk.g1,.st.g1{background:linear-gradient(135deg,#ffe07a,#eeb111);color:#3a2700;border-color:#d39a0a}.rk.g2,.st.g2{background:linear-gradient(135deg,#f3f5f8,#b3bcc8);color:#1d2630;border-color:#98a3b0}.rk.g3,.st.g3{background:linear-gradient(135deg,#f0bd93,#c67a42);color:#351804;border-color:#ad6632}
 .rk.yet{background:transparent;border:1.5px dashed var(--line);color:var(--sub);font-weight:400}
 .links{display:flex;flex-wrap:wrap;gap:4px 16px;margin:4px 0}.links a{font-size:14px;font-weight:700;overflow-wrap:anywhere;padding:4px 0}
 .lkrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;margin-bottom:8px}
@@ -143,6 +143,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
 .st{background:var(--card);border:1px solid var(--line);border-radius:12px;text-align:center;padding:10px 4px}
 .st b{display:block;font-family:"M PLUS Rounded 1c",sans-serif;font-size:21px;line-height:1.4}.st span{font-size:12px;color:var(--sub)}
+.md{margin-top:-6px}.md .st{display:flex;justify-content:center;align-items:baseline;gap:5px;padding:5px 4px}.md .st b{font-size:19px}.md .st[class*=" g"] span{color:inherit}
 .hs{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;line-height:1.4;overflow-wrap:anywhere}.hs+.hs{border-top:1px dashed var(--line)}
 .hs .topen{font-size:16px}.hs>div{flex:1}
 .pt .slots{margin:8px 0}
@@ -491,7 +492,10 @@ var BOOT = <?!= bootJson ?>;
     var best = graded.slice().sort(function (a, b) { return a.x.order - b.x.order; })[0];
     var st = function (v, l) { return '<div class="st"><b>' + esc(v) + '</b><span>' + l + '</span></div>'; };
     return h + '<div class="stats">' + st(list.length, '出場') + st(graded.filter(function (r) { return isMedal(r.x); }).length, '入賞（3位以内）') +
-      st(best ? shortGrade(best.x) : 'まだ', '最高成績') + '</div><div class="card" style="padding:4px 14px">' +
+      st(best ? shortGrade(best.x) : 'まだ', '最高成績') + '</div><div class="stats md">' + [1, 2, 3].map(function (n) {
+      var c = graded.filter(function (r) { return isMedal(r.x) && Number(r.x.rank) === n; }).length;
+      return '<div class="st' + (c ? ' g' + n : '') + '"><span>' + n + '位</span><b>' + c + '</b><span>回</span></div>';
+    }).join('') + '</div><div class="card" style="padding:4px 14px">' +
       list.map(function (r) {
         return '<div class="hs"><div><span class="empty">' + esc(String(r.t.date).replace(/-0?/g, '/')) + (r.t.record.teamCount ? ' · ' + esc(r.t.record.teamCount + unitOf(r.t)) : '') + '</span>' +
           '<button class="topen" data-open="' + esc(r.t.id) + '">' + esc(r.t.name) + '</button>' + (r.t.format === '個人' ? '' : '<span class="empty">' + esc(r.x.label) + '</span>') + '</div>' + badge(r.x) + '</div>';
@@ -1150,7 +1154,7 @@ var BOOT = <?!= bootJson ?>;
     ['チームやペアを組む', '<ul><li>「チームを作る（ペアを作る）」を押します。<b>チーム名は空のままでOK</b>です。あとから決められます。</li><li>リーダーはいません。チームのメンバーなら誰でも、追加・確定・名前決めができます。</li><li><b>メンバーを追加</b>：一覧から選んで「追加」。</li><li><b>＋ サークル外の人を追加</b>：名前を入れるだけで追加できます（名前の横に「外」と出ます）。</li><li>人数がそろったら「このチームで確定」。メンバーを変えるときは「確定を解除」します。</li><li>同じ日の大会で入れるチームは、1人1つまでです。</li><li>ほかの人のチームに入りたいときは、そのメンバーに声をかけてください。「出る」と答えておけば「チーム探し中」に名前が出ます。</li></ul>'],
     ['みんなに知らせる', '<ul><li>大会ページのいちばん下の「LINEで共有」で、大会名・日付・締切とリンクを送れます。</li><li>「リンクをコピー」はLINE以外に貼るときに使います。</li></ul>'],
     ['大会を登録する・直す', '<ul><li>大会一覧の「＋ 大会を登録」から、誰でも登録できます。</li><li>同じ日の大会があると黄色い枠で知らせます。同じ大会ならそちらを開き、別の大会ならそのまま登録してください。</li><li>登録した人は、大会ページの下の「大会の管理」で内容を直したり、状態を変えたりできます。</li><li>状態：<b>締切</b>にすると回答やチームを変えられなくなります。<b>終了</b>で「記録」タブに移ります。<b>取消</b>で一覧から消えます。</li></ul>'],
-    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li><b>中位・下位トーナメント</b>：「トーナメント」で中位か下位を選ぶと、「下位トーナメント 優勝」のように残ります。順位は大会全体での順位を入れてください。入賞の回数には数えません。</li><li><b>成績の色</b>：上位（本戦）の1位は金、2位は銀、3位は銅です。予選敗退と棄権は灰色、それ以外は緑です。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。管理者は、同じ画面で大会のリンクもまとめて貼れます。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。リンクも一緒に貼れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
+    ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li><b>中位・下位トーナメント</b>：「トーナメント」で中位か下位を選ぶと、「下位トーナメント 優勝」のように残ります。順位は大会全体での順位を入れてください。入賞の回数には数えません。</li><li><b>成績の色</b>：上位（本戦）の1位は金、2位は銀、3位は銅です。予選敗退と棄権は灰色、それ以外は緑です。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び、最後に1回で保存します。書きかけはこの端末に残ります。管理者は、同じ画面で大会のリンクもまとめて貼れます。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。リンクも一緒に貼れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・1位から3位それぞれの回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。大会を登録するときにも足せます。</li></ul>'],
     ['よくある質問', '<ul><li><b>ほかの人の変更がすぐ見えない</b>：1分ごと、またはページに戻ったときに最新になります。</li><li><b>「保存中…」「再送信中…」と出る</b>：電波が弱いときに出ます。少し待てば自動で保存されます。</li><li><b>締切後に変えたい</b>：管理者に連絡してください。</li></ul>']
   ];
   function showHelp() {
