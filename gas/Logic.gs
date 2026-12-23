@@ -534,6 +534,30 @@ function apiSavePastTeam(db, actorId, tid, data) {
 function pastMax_(t) { return t.format === FORMAT.SOLO ? 1 : t.format === FORMAT.PAIR ? 2 : 5; }
 
 /**
+ * 大会のリンクを1つ足す。メンバーなら誰でも足せる（消す・直すのは、今までどおり大会や成績を直せる人だけ）。
+ * 同じURLがもうあれば増やさない。名前のないリンクには、誰でも名前を付けられる。
+ */
+function apiAddLink(db, actorId, tid, link) {
+  var actor = requireUser_(db, actorId);
+  var t = requireTournament_(db, tid);
+  if (t.status === T_STATUS.CANCEL) fail_('取り消された大会にはリンクを足せません。');
+  var one = parseLinks_(linksText_([link || {}]))[0];
+  if (!one) fail_('リンクのURLを入れてください。');
+  var links = parseLinks_(t.links), same = links.filter(function (l) { return l.url === one.url; })[0];
+  if (same) {
+    if (!one.name || same.name === one.name) return {};
+    if (same.name && !canRecord_(db, actor, t)) fail_('このリンクは、もう「' + same.name + '」という名前で入っています。');
+    same.name = one.name;
+  } else {
+    if (links.length >= MAX_LINKS) fail_('リンクは' + MAX_LINKS + 'つまでです。');
+    links.push(one);
+  }
+  db.update('tournaments', tid, { links: linksText_(links) });
+  log_(db, actor, 'リンクを追加', t.name + '：' + (one.name ? one.name + ' ' : '') + one.url);
+  return {};
+}
+
+/**
  * 成績を保存する。data = { teamCount, links: [{name, url}], results: [{teamId, grade, bracket, rank, note}] }
  * 渡されなかった項目とチームはそのまま残す（同時に入力した人の内容を消さないため）。成績を空にして渡すと取り消し。
  */
