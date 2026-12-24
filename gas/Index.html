@@ -143,7 +143,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
 .st{background:var(--card);border:1px solid var(--line);border-radius:12px;text-align:center;padding:10px 4px}
 .st b{display:block;font-family:"M PLUS Rounded 1c",sans-serif;font-size:21px;line-height:1.4}.st span{font-size:12px;color:var(--sub)}
-.md{margin-top:-6px}.md .st{display:flex;justify-content:center;align-items:baseline;gap:5px;padding:5px 4px}.md .st b{font-size:19px}.md .st[class*=" g"] span{color:inherit}
+.pz{margin:0 0 10px}.md{margin-top:-6px}.md .st{display:flex;justify-content:center;align-items:baseline;gap:5px;padding:5px 4px}.md .st b{font-size:19px}.md .st[class*=" g"] span{color:inherit}
 .hs{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;line-height:1.4;overflow-wrap:anywhere}.hs+.hs{border-top:1px dashed var(--line)}
 .hs .topen{font-size:16px}.hs>div{flex:1}
 .pt .slots{margin:8px 0}
@@ -490,13 +490,19 @@ var BOOT = <?!= bootJson ?>;
     if (!list.length) return h + '<p class="empty" style="margin-top:14px">' + esc(names[who]) + 'さんの記録はまだありません。</p>';
     var graded = list.filter(function (r) { return r.x.grade; });
     var best = graded.slice().sort(function (a, b) { return a.x.order - b.x.order; })[0];
+    var prizes = graded.filter(function (r) { return isMedal(r.x); }), only = !!S.prize && prizes.length > 0;
     var st = function (v, l) { return '<div class="st"><b>' + esc(v) + '</b><span>' + l + '</span></div>'; };
-    return h + '<div class="stats">' + st(list.length, '出場') + st(graded.filter(function (r) { return isMedal(r.x); }).length, '入賞（3位以内）') +
+    return h + '<div class="stats">' + st(list.length, '出場') + st(prizes.length, '入賞（3位以内）') +
       st(best ? shortGrade(best.x) : 'まだ', '最高成績') + '</div><div class="stats md">' + [1, 2, 3].map(function (n) {
-      var c = graded.filter(function (r) { return isMedal(r.x) && Number(r.x.rank) === n; }).length;
+      var c = prizes.filter(function (r) { return Number(r.x.rank) === n; }).length;
       return '<div class="st' + (c ? ' g' + n : '') + '"><span>' + (n === 1 ? '優勝' : n + '位') + '</span><b>' + c + '</b><span>回</span></div>';
-    }).join('') + '</div><div class="card" style="padding:4px 14px">' +
-      list.map(function (r) {
+    }).join('') + '</div>' +
+      // 入賞があるときだけ、一覧を入賞した大会にしぼれるようにする
+      (prizes.length ? '<div class="pks pz">' + [['', 'すべて', list.length], ['1', '入賞だけ', prizes.length]].map(function (o) {
+        var on = !!o[0] === only;
+        return '<button class="pk' + (on ? ' on' : '') + '" data-prize="' + o[0] + '" aria-pressed="' + on + '">' + o[1] + '（' + o[2] + '）</button>';
+      }).join('') + '</div>' : '') + '<div class="card" style="padding:4px 14px">' +
+      (only ? prizes : list).map(function (r) {
         return '<div class="hs"><div><span class="empty">' + esc(String(r.t.date).replace(/-0?/g, '/')) + (r.t.record.teamCount ? ' · ' + esc(r.t.record.teamCount + unitOf(r.t)) : '') + '</span>' +
           '<button class="topen" data-open="' + esc(r.t.id) + '">' + esc(r.t.name) + '</button>' + (r.t.format === '個人' ? '' : '<span class="empty">' + esc(r.x.label) + '</span>') + '</div>' + badge(r.x) + '</div>';
       }).join('') + '</div>';
@@ -1208,6 +1214,7 @@ var BOOT = <?!= bootJson ?>;
     if (d.rec) return S.board && S.view === 'board' && S.board.tournament.archive && S.board.tournament.canManage ? openPast(S.board) : openRecord(d.rec);
     if (d.mo) return toggleMonth(d.mo);
     if (d.sub) { S.sub = d.sub; return render(); }
+    if (d.prize !== undefined) { S.prize = !!d.prize; render(); return document.querySelector('.pz .on').focus({ preventScroll: true }); }
     if (el.id === 'newPast') return openPast();
     if (el.id === 'openBulk') return openBulk();
     if (el.id === 'openAdd') return openAdd();
