@@ -143,7 +143,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
 .st{background:var(--card);border:1px solid var(--line);border-radius:12px;text-align:center;padding:10px 4px}
 .st b{display:block;font-family:"M PLUS Rounded 1c",sans-serif;font-size:21px;line-height:1.4}.st span{font-size:12px;color:var(--sub)}
-.pz{margin:0 0 10px}.md{margin-top:-6px}.md .st{display:flex;justify-content:center;align-items:baseline;gap:5px;padding:5px 4px}.md .st b{font-size:19px}.md .st[class*=" g"] span{color:inherit}
+button.st{color:var(--ink);font:inherit;min-height:0}.stats:not(.md) button.st b:after,.md button.st span:last-child:after{content:"›";color:var(--sub);margin-left:4px;font-weight:700}.md button.st span:last-child:after{color:inherit}.st.on{outline:3px solid var(--grass2);outline-offset:1px}.pz{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px}.md{margin-top:-6px}.md .st{display:flex;justify-content:center;align-items:baseline;gap:5px;padding:5px 4px}.md .st b{font-size:19px}.md .st[class*=" g"] span{color:inherit}
 .hs{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;line-height:1.4;overflow-wrap:anywhere}.hs+.hs{border-top:1px dashed var(--line)}
 .hs .topen{font-size:16px}.hs>div{flex:1}
 .pt .slots{margin:8px 0}
@@ -490,19 +490,22 @@ var BOOT = <?!= bootJson ?>;
     if (!list.length) return h + '<p class="empty" style="margin-top:14px">' + esc(names[who]) + 'さんの記録はまだありません。</p>';
     var graded = list.filter(function (r) { return r.x.grade; });
     var best = graded.slice().sort(function (a, b) { return a.x.order - b.x.order; })[0];
-    var prizes = graded.filter(function (r) { return isMedal(r.x); }), only = !!S.prize && prizes.length > 0;
-    var st = function (v, l) { return '<div class="st"><b>' + esc(v) + '</b><span>' + l + '</span></div>'; };
-    return h + '<div class="stats">' + st(list.length, '出場') + st(prizes.length, '入賞（3位以内）') +
+    // 入賞・優勝・2位・3位の枠を押すと、一覧がその大会だけになる。もう一度押すと元に戻る
+    var prize = function (k) { return graded.filter(function (r) { return isMedal(r.x) && (k === 'all' || Number(r.x.rank) === Number(k)); }); };
+    var pick = S.prize && prize(S.prize).length ? S.prize : '';
+    var st = function (v, l, k, cls) {
+      var c = 'st' + (cls || ''), body = '<b>' + esc(v) + '</b><span>' + l + '</span>';
+      return k && prize(k).length ? '<button class="' + c + (pick === k ? ' on' : '') + '" data-prize="' + k + '" aria-pressed="' + (pick === k) + '">' + body + '</button>' : '<div class="' + c + '">' + body + '</div>';
+    };
+    var name = function (n) { return n === 1 ? '優勝' : n + '位'; };
+    return h + '<div class="stats">' + st(list.length, '出場') + st(prize('all').length, '入賞（3位以内）', 'all') +
       st(best ? shortGrade(best.x) : 'まだ', '最高成績') + '</div><div class="stats md">' + [1, 2, 3].map(function (n) {
-      var c = prizes.filter(function (r) { return Number(r.x.rank) === n; }).length;
-      return '<div class="st' + (c ? ' g' + n : '') + '"><span>' + (n === 1 ? '優勝' : n + '位') + '</span><b>' + c + '</b><span>回</span></div>';
+      var c = prize(n).length;
+      return st(c, '回', String(n), c ? ' g' + n : '').replace('<b>', '<span>' + name(n) + '</span><b>');
     }).join('') + '</div>' +
-      // 入賞があるときだけ、一覧を入賞した大会にしぼれるようにする
-      (prizes.length ? '<div class="pks pz">' + [['', 'すべて', list.length], ['1', '入賞だけ', prizes.length]].map(function (o) {
-        var on = !!o[0] === only;
-        return '<button class="pk' + (on ? ' on' : '') + '" data-prize="' + o[0] + '" aria-pressed="' + on + '">' + o[1] + '（' + o[2] + '）</button>';
-      }).join('') + '</div>' : '') + '<div class="card" style="padding:4px 14px">' +
-      (only ? prizes : list).map(function (r) {
+      (pick ? '<div class="pz"><b class="r">' + (pick === 'all' ? '入賞した' : name(Number(pick)) + 'の') + '大会</b><button class="sm ghost" data-prize="">すべて表示</button></div>' : '') +
+      '<div class="card" style="padding:4px 14px">' +
+      (pick ? prize(pick) : list).map(function (r) {
         return '<div class="hs"><div><span class="empty">' + esc(String(r.t.date).replace(/-0?/g, '/')) + (r.t.record.teamCount ? ' · ' + esc(r.t.record.teamCount + unitOf(r.t)) : '') + '</span>' +
           '<button class="topen" data-open="' + esc(r.t.id) + '">' + esc(r.t.name) + '</button>' + (r.t.format === '個人' ? '' : '<span class="empty">' + esc(r.x.label) + '</span>') + '</div>' + badge(r.x) + '</div>';
       }).join('') + '</div>';
@@ -1214,7 +1217,11 @@ var BOOT = <?!= bootJson ?>;
     if (d.rec) return S.board && S.view === 'board' && S.board.tournament.archive && S.board.tournament.canManage ? openPast(S.board) : openRecord(d.rec);
     if (d.mo) return toggleMonth(d.mo);
     if (d.sub) { S.sub = d.sub; return render(); }
-    if (d.prize !== undefined) { S.prize = !!d.prize; render(); return document.querySelector('.pz .on').focus({ preventScroll: true }); }
+    if (d.prize !== undefined) {
+      var was = S.prize; S.prize = d.prize === was ? '' : d.prize; render();
+      var tile = document.querySelector('.st[data-prize="' + (d.prize || was) + '"]'); if (tile) tile.focus({ preventScroll: true });
+      return;
+    }
     if (el.id === 'newPast') return openPast();
     if (el.id === 'openBulk') return openBulk();
     if (el.id === 'openAdd') return openAdd();
