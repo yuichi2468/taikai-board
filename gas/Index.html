@@ -163,6 +163,8 @@ select.pk{width:auto;max-width:100%;border-style:dashed;color:var(--sub)}
 @media(min-width:680px){.ar .in{grid-template-columns:22px 150px minmax(0,1fr) 110px 130px 44px}.ar .nm,.ar .fm,.ar .dt{grid-column:auto}.ar .lk{grid-column:3/6}}
 .share{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .line{background:#06c755;color:#fff}
+.inv{background:var(--warnbg);border:2px solid var(--maybe)}.inv h3{font-size:17px;margin:0 0 4px}.inv p{margin:6px 0 0}.inv .row{margin-top:10px}.inv .row button{flex:1}
+.invs{border-top:1px dashed var(--line);margin-top:8px;padding-top:8px;display:grid;gap:6px;font-size:14px}
 @media(prefers-reduced-motion:no-preference){.toast{animation:up .2s ease-out}@keyframes up{from{transform:translate(-50%,10px);opacity:0}}}
 </style>
 </head>
@@ -184,7 +186,7 @@ var BOOT = <?!= bootJson ?>;
 <?!= HtmlService.createHtmlOutputFromFile('LogicJs').getContent() ?>
 <script>
 {
-  var S = { users: [], tournaments: [], me: null, view: 'list', tid: '', board: null, tab: 'up', sub: 'by', who: '', past: null, showForm: false, openEd: {} };
+  var S = { users: [], invites: [], tournaments: [], me: null, view: 'list', tid: '', board: null, tab: 'up', sub: 'by', who: '', past: null, showForm: false, openEd: {} };
   var KEY = 'taikaiBoard.userId';
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -229,7 +231,7 @@ var BOOT = <?!= bootJson ?>;
     if (!SNAP) return;
     var db = localDb();
     var bs = apiBootstrap(db, S.me ? S.me.id : (store(KEY) || ''));
-    S.users = bs.users; S.tournaments = bs.tournaments; S.me = bs.me; S.pendingUsers = bs.pendingUsers || [];
+    S.users = bs.users; S.tournaments = bs.tournaments; S.me = bs.me; S.pendingUsers = bs.pendingUsers || []; S.invites = bs.invites || [];
     if (S.view === 'board' || S.view === 'record') {
       try { S.board = apiBoard(db, S.tid, S.me ? S.me.id : ''); }
       catch (e) { S.view = 'list'; S.tid = ''; S.board = null; }
@@ -410,10 +412,10 @@ var BOOT = <?!= bootJson ?>;
     }
     var todo = past.filter(needsRecord);
     var mine = todo.filter(function (t) { return t.record.canRecord; }).length;
-    var tabs = '<div class="tabs"><button data-tab="up" class="' + (S.tab === 'up' ? 'on' : '') + '" aria-pressed="' + (S.tab === 'up') + '">これから</button>' +
+    var tabs = '<div class="tabs"><button data-tab="up" class="' + (S.tab === 'up' ? 'on' : '') + '" aria-pressed="' + (S.tab === 'up') + '">これから' + (S.invites.length ? '<span class="n" title="返事待ちの招待">' + S.invites.length + '</span>' : '') + '</button>' +
       '<button data-tab="rec" class="' + (S.tab === 'rec' ? 'on' : '') + '" aria-pressed="' + (S.tab === 'rec') + '">記録' + (mine ? '<span class="n" title="成績を入れられる大会">' + mine + '</span>' : '') + '</button></div>';
     if (S.tab === 'rec' && !S.showForm) return tabs + recordsHtml(past, todo);
-    return tabs + admin + '<div class="tlist">' + (up.map(card).join('') || '<p class="empty">開催予定の大会はまだありません。</p>') + '</div>';
+    return tabs + invitesHtml(S.invites, true) + admin + '<div class="tlist">' + (up.map(card).join('') || '<p class="empty">開催予定の大会はまだありません。</p>') + '</div>';
   }
 
   // ───── 大会の記録 ─────
@@ -1007,6 +1009,18 @@ var BOOT = <?!= bootJson ?>;
     box.innerHTML = same.length ? '<div class="warn">同じ日にこの大会があります：' + same.map(function (t) { return '<button type="button" class="sm ghost" data-open="' + esc(t.id) + '">' + esc(t.name) + '</button>'; }).join(' ') + '<br>別の大会ならそのまま登録できます。同じ大会なら、登録せずにそちらを開いてください。</div>' : '';
   }
 
+  // 自分に届いた招待。大会一覧では、どの大会かも出す
+  function invitesHtml(list, showT) {
+    return list.map(function (v) {
+      var unit = v.format === 'ペア' ? 'ペア' : 'チーム', who = v.members.join('・');
+      return '<section class="card inv"><h3 class="r">' + esc(v.byName) + 'さんから、' + unit + 'の招待</h3>' +
+        '<div class="meta">' + (showT ? '<span><b>' + esc(v.tournamentName) + '</b></span><span>' + esc(fmtDate(v.date)) + '</span>' + (v.venue ? '<span>' + esc(v.venue) + '</span>' : '') : '') +
+        (v.teamName || v.members.length > 1 ? '<span>' + esc(v.teamName ? v.teamName + '（' + who + '）' : 'メンバー：' + who) + '</span>' : '') + '</div>' +
+        (v.message ? '<p>「' + esc(v.message) + '」</p>' : '') +
+        '<div class="row"><button class="pri" data-invok="' + esc(v.id) + '">参加する</button><button class="ghost" data-invng="' + esc(v.id) + '">今回は見送る</button></div></section>';
+    }).join('');
+  }
+
   function boardHtml(b) {
     var t = b.tournament, me = b.me, c = b.counts;
     var total = c.yes + c.maybe + c.no + c.unanswered || 1;
@@ -1024,6 +1038,10 @@ var BOOT = <?!= bootJson ?>;
       (t.archive ? '</section>' : '<div class="legend"><span><b>' + c.yes + '</b>出る</span><span><b>' + c.maybe + '</b>検討中</span><span><b>' + c.no + '</b>出ない</span><span><b>' + c.unanswered + '</b>未回答</span>' +
       (isSolo ? '' : '<span>· 確定 <b>' + c.confirmedTeams + '</b>チーム</span><span>探し中 <b>' + c.seeking + '</b>人</span>') + '</div></section>');
 
+    if (me) {
+      h += invitesHtml(me.invites);
+      if (me.endedInvites.length) h += '<p class="empty" style="margin:0 0 12px">' + esc(me.endedInvites.join('さん、')) + 'さんからの招待は、募集が終わりました。</p>';
+    }
     var r = b.record;
     var canLink = S.me && t.links.length < MAX_LINKS && t.status !== '取消', linkBtn = canLink ? '<button class="sm ghost" id="addLink">＋ リンクを足す</button>' : '';
     if (t.links.length) h += '<section class="card lkc">' + linksHtml(t.links) + linkBtn + '</section>';
@@ -1040,7 +1058,7 @@ var BOOT = <?!= bootJson ?>;
         '<div class="seg">' + ['出る', '検討中', '出ない'].map(function (v) { return '<button data-intent="' + v + '" data-v="' + v + '" class="' + (me.intent === v ? 'on' : '') + '"' + (locked ? ' disabled' : '') + '>' + v + '</button>'; }).join('') + '</div>' +
         '<label for="cmt">ひとこと（任意）</label><div class="row"><input id="cmt" maxlength="100" value="' + esc(me.comment) + '" placeholder="例：午前だけ参加できます"' + (locked ? ' disabled' : '') + ' style="flex:1"><button class="sm" id="cmtSave"' + (locked || !me.intent ? ' disabled' : '') + '>保存</button></div>' +
         (me.warning ? '<div class="warn">' + esc(me.warning) + '</div>' : '') +
-        (!isSolo && !myTeam && !locked ? '<div class="tools"><div class="row"><input id="newTeam" maxlength="30" placeholder="' + (t.format === 'ペア' ? 'ペア名' : 'チーム名') + '（あとで決めてもOK）" style="flex:1"><button class="pri" id="mkTeam">' + (t.format === 'ペア' ? 'ペアを作る' : 'チームを作る') + '</button></div><span class="empty">「出る」でチームがない人は、下の「チーム探し中」に表示されます。</span></div>' : '') +
+        (!isSolo && !myTeam && !locked ? '<div class="tools"><div class="row"><input id="newTeam" maxlength="30" placeholder="' + (t.format === 'ペア' ? 'ペア名' : 'チーム名') + '（あとで決めてもOK）" style="flex:1"><button class="pri" id="mkTeam">' + (t.format === 'ペア' ? 'ペアを作る' : 'チームを作る') + '</button></div>' + firstInvite(b) + '<span class="empty">「出る」でチームがない人は、下の「チーム探し中」に表示されます。</span></div>' : '') +
         '</section>';
     }
 
@@ -1099,10 +1117,15 @@ var BOOT = <?!= bootJson ?>;
     var tools = '';
     if (canEdit) {
       var cands = b.groups.seeking.concat(b.groups.maybe, b.groups.unanswered);
+      var canInvite = isMember && t.status === '受付中' && !t.isPast;
+      // 1人で募集中の人は、追加はできないが招待はできる（参加すると、1人のチームは解散する）
+      var alone = canInvite ? aloneIn(b, x.id) : [];
       if (!confirmed) {
         tools += (x.room ? '<div class="row"><select data-addsel="' + esc(x.id) + '" style="flex:1" aria-label="追加するメンバー"><option value="">メンバーを追加…</option>' +
-          optGroup('チーム探し中', b.groups.seeking) + optGroup('検討中', b.groups.maybe) + optGroup('未回答', b.groups.unanswered) +
-          '</select><button class="sm" data-add="' + esc(x.id) + '"' + (cands.length ? '' : ' disabled') + '>追加</button></div>' +
+          optGroup('チーム探し中', b.groups.seeking) + optGroup('検討中', b.groups.maybe) + optGroup('未回答', b.groups.unanswered) + optGroup('1人で募集中（招待だけ）', alone) +
+          '</select><button class="sm" data-add="' + esc(x.id) + '"' + (cands.length ? '' : ' disabled') + '>追加</button>' +
+          (canInvite ? '<button class="sm ghost" data-invite="' + esc(x.id) + '"' + (cands.length || alone.length ? '' : ' disabled') + '>招待</button>' : '') + '</div>' +
+          (canInvite ? '<span class="empty">「追加」はすぐに入ります。「招待」は本人の返事を待ちます。</span>' : '') +
           '<div class="row"><button class="sm ghost" data-guest="' + esc(x.id) + '">＋ サークル外の人を追加</button></div>' : '') +
           '<div class="row"><button class="sm pri" data-confirm="' + esc(x.id) + '"' + (x.need ? ' disabled' : '') + '>この' + (t.format === 'ペア' ? 'ペア' : 'チーム') + 'で確定</button>' +
           '<button class="sm ghost" data-rename="' + esc(x.id) + '">' + (x.name ? '名前を変える' : 'チーム名を決める') + '</button>' + (isMember ? '<button class="sm ghost" data-rm="' + esc(me.id) + '" data-team="' + esc(x.id) + '">抜ける</button>' : '') + '</div>';
@@ -1112,11 +1135,36 @@ var BOOT = <?!= bootJson ?>;
     } else if (isMine && !confirmed && t.status === '受付中') {
       tools += '<div class="row"><button class="sm ghost" data-rm="' + esc(me.id) + '" data-team="' + esc(x.id) + '">このチームを抜ける</button></div>';
     }
+    var inv = x.invites.length ? '<div class="invs">' + x.invites.map(function (v) {
+      var wait = v.status === '招待中';
+      return '<div class="row"><span style="flex:1">' + esc(v.name) + ' <small class="empty" style="white-space:nowrap">' + (wait ? '返事待ち' : '見送り') + '</small></span>' +
+        (wait ? '<button class="sm line" data-invline="' + esc(v.name) + '">LINEで知らせる</button><button class="sm ghost" data-invdel="' + esc(v.id) + '">取り消す</button>' : '') + '</div>';
+    }).join('') + '</div>' : '';
     // 操作ボタンは「編集」を開いたときだけ出す（自分の募集中チームは最初から開く）
     var openEd = S.openEd[x.id] !== undefined ? S.openEd[x.id] : (isMine && !confirmed);
     var ed = tools ? '<details class="ed" data-ed="' + esc(x.id) + '"' + (openEd ? ' open' : '') + '><summary>' + (openEd ? '編集を閉じる ▴' : '編集する ▾') + '</summary><div class="tools">' + tools + '</div></details>' : '';
     return '<article class="team' + (confirmed ? ' done' : '') + (isMine ? ' mine' : '') + '"><div class="hd"><h4>' + esc(x.label) + (x.name ? '' : ' <small class="empty">名前未定</small>') + '</h4>' +
-      '<span class="cnt">' + x.count + '/' + t.max + '人</span>' + st + '</div><div class="slots">' + slots + '</div>' + ed + '</article>';
+      '<span class="cnt">' + x.count + '/' + t.max + '人</span>' + st + '</div><div class="slots">' + slots + '</div>' + inv + ed + '</article>';
+  }
+  function aloneIn(b, exceptId) {
+    return b.teams.filter(function (o) { return o.id !== exceptId && o.status !== '確定' && o.count === 1 && !o.members[0].guest; }).map(function (o) { return o.members[0]; });
+  }
+  // まだチームがない人の招待欄。招待すると、自分1人のチームが一緒にできる
+  function firstInvite(b) {
+    var t = b.tournament, unit = t.format === 'ペア' ? 'ペア' : 'チーム', g = b.groups;
+    if (t.status !== '受付中' || t.isPast) return '';
+    var not = function (l) { return l.filter(function (p) { return p.id !== b.me.id; }); };
+    return '<div class="row"><select id="invSel" style="flex:1" aria-label="招待する人"><option value="">招待する人を選ぶ…</option>' +
+      optGroup(unit + '探し中', not(g.seeking)) + optGroup('検討中', not(g.maybe)) + optGroup('未回答', not(g.unanswered)) + optGroup('1人で募集中', aloneIn(b, '')) +
+      '</select><button class="ghost" id="invFirst">招待</button></div><span class="empty">招待すると、自分の' + unit + 'も一緒にできます。</span>';
+  }
+  // 招待のひとことを聞いてから送る
+  function askInvite(sel, send) {
+    if (!sel.value) return toast('招待する人を選んでください。', true);
+    var uid = sel.value, name = sel.options[sel.selectedIndex].text;
+    return askText(name + 'さんを招待', '', 50, { label: 'ひとこと（任意）', placeholder: '例：一緒に出ませんか？', ok: '招待する' }).then(function (v) {
+      if (v !== null) send(uid, v, name + 'さんを招待しました。LINEでも知らせられます');
+    });
   }
   function optGroup(label, list) { return list.length ? '<optgroup label="' + esc(label) + '">' + list.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join('') + '</optgroup>' : ''; }
 
@@ -1134,6 +1182,14 @@ var BOOT = <?!= bootJson ?>;
     }
     return '【' + t.name + '】' + fmtDate(t.date) + '\n参加するかどうか、大会ボードで回答をお願いします' + (t.answerDeadline ? '（締切 ' + fmtDate(t.answerDeadline) + '）' : '') + '\n' + boardUrl();
   }
+  function openLine(text) {
+    var a = document.createElement('a'); a.href = 'https://line.me/R/share?text=' + encodeURIComponent(text); a.target = '_blank'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function inviteText(name) {
+    var t = S.board.tournament;
+    return '【' + t.name + '】' + fmtDate(t.date) + '\n' + name + 'さんを' + (t.format === 'ペア' ? 'ペア' : 'チーム') + 'に招待しました。大会ボードで「参加する」か「今回は見送る」を選んでください\n' + boardUrl();
+  }
   function copy(text, msg) {
     var ok = function () { toast(msg); };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, function () { fallbackCopy(text) ? ok() : toast('コピーできませんでした。', true); });
@@ -1144,10 +1200,11 @@ var BOOT = <?!= bootJson ?>;
     var r = false; try { r = document.execCommand('copy'); } catch (e) {} ta.remove(); return r;
   }
 
-  function askText(title, value, max) {
+  function askText(title, value, max, o) {
+    o = o || {};
     return new Promise(function (resolve) {
-      $('modal').innerHTML = '<div class="modal"><form class="card" id="askf"><h3 class="r" style="margin:0 0 8px">' + esc(title) + '</h3><input id="askv" maxlength="' + (max || 30) + '" value="' + esc(value) + '">' +
-        '<div class="row" style="margin-top:12px"><button class="pri" type="submit">決定</button><button class="ghost" type="button" id="askc">やめる</button></div></form></div>';
+      $('modal').innerHTML = '<div class="modal"><form class="card" id="askf"><h3 class="r" style="margin:0 0 8px">' + esc(title) + '</h3>' + (o.label ? '<label for="askv">' + esc(o.label) + '</label>' : '') + '<input id="askv" maxlength="' + (max || 30) + '"' + (o.placeholder ? ' placeholder="' + esc(o.placeholder) + '"' : '') + ' value="' + esc(value) + '">' +
+        '<div class="row" style="margin-top:12px"><button class="pri" type="submit">' + esc(o.ok || '決定') + '</button><button class="ghost" type="button" id="askc">やめる</button></div></form></div>';
       $('askv').focus();
       $('askf').onsubmit = function (e) { e.preventDefault(); var v = $('askv').value; $('modal').innerHTML = ''; resolve(v); };
       $('askc').onclick = function () { $('modal').innerHTML = ''; resolve(null); };
@@ -1182,7 +1239,7 @@ var BOOT = <?!= bootJson ?>;
   var HELP = [
     ['はじめて開いたとき', '<ul><li>一覧から自分の名前を押します。上の欄に名前の一部を入れると絞り込めます。</li><li>名前がない人は、下の欄に<b>サークルで呼ばれている名前</b>を入れて「登録する」を押します。</li><li>選んだ名前はこの端末に記憶されるので、次からは選ばずに開けます。別のスマホやブラウザで開いたときは、もう一度選んでください。</li><li>右上の名前を押すと選び直せます。<b>ほかの人の名前で操作しない</b>でください。</li></ul>'],
     ['出る・出ないを答える', '<ul><li>大会を押して、「あなたの回答」で<b>出る・検討中・出ない</b>を押します。押した時点で保存されます。</li><li>「ひとこと」に「午前だけ参加できます」などを書いて「保存」も押せます。</li><li><b>個人戦</b>は「出る」を押せば出場確定です。</li><li>チームに入っている間は「出ない」にできません。先にチームを抜けてください。</li></ul>'],
-    ['チームやペアを組む', '<ul><li>「チームを作る（ペアを作る）」を押します。<b>チーム名は空のままでOK</b>です。あとから決められます。</li><li>リーダーはいません。チームのメンバーなら誰でも、追加・確定・名前決めができます。</li><li><b>メンバーを追加</b>：一覧から選んで「追加」。</li><li><b>＋ サークル外の人を追加</b>：名前を入れるだけで追加できます（名前の横に「外」と出ます）。</li><li>人数がそろったら「このチームで確定」。メンバーを変えるときは「確定を解除」します。</li><li>同じ日の大会で入れるチームは、1人1つまでです。</li><li>ほかの人のチームに入りたいときは、そのメンバーに声をかけてください。「出る」と答えておけば「チーム探し中」に名前が出ます。探している人の人数は大会一覧でも見られます。</li></ul>'],
+    ['チームやペアを組む', '<ul><li>「チームを作る（ペアを作る）」を押します。<b>チーム名は空のままでOK</b>です。あとから決められます。</li><li>リーダーはいません。チームのメンバーなら誰でも、追加・確定・名前決めができます。</li><li><b>メンバーを追加</b>：一覧から選んで「追加」。</li><li><b>招待</b>：一覧から選んで「招待」を押すと、相手の画面に招待が出ます。チームがまだなくても「あなたの回答」の下から招待でき、自分のチームも一緒にできます。本人が「参加する」を押すとチームに入り、ペアはその時点で確定します。スマホに通知は届かないので「LINEで知らせる」を使ってください。返事の状況は、チームのメンバーと本人の画面に出ます。</li><li><b>＋ サークル外の人を追加</b>：名前を入れるだけで追加できます（名前の横に「外」と出ます）。</li><li>人数がそろったら「このチームで確定」。メンバーを変えるときは「確定を解除」します。</li><li>同じ日の大会で入れるチームは、1人1つまでです。</li><li>ほかの人のチームに入りたいときは、そのメンバーに声をかけてください。「出る」と答えておけば「チーム探し中」に名前が出ます。探している人の人数は大会一覧でも見られます。</li></ul>'],
     ['みんなに知らせる', '<ul><li>大会ページのいちばん下の「LINEで共有」で、大会名・日付・締切とリンクを送れます。</li><li>「リンクをコピー」はLINE以外に貼るときに使います。</li></ul>'],
     ['大会を登録する・直す', '<ul><li>大会一覧の「＋ 大会を登録」から、誰でも登録できます。</li><li>同じ日の大会があると黄色い枠で知らせます。同じ大会ならそちらを開き、別の大会ならそのまま登録してください。</li><li>登録した人は、大会ページの下の「大会の管理」で内容を直したり、状態を変えたりできます。</li><li>状態：<b>締切</b>にすると回答やチームを変えられなくなります。<b>終了</b>で「記録」タブに移ります。<b>取消</b>で一覧から消えます。</li></ul>'],
     ['大会の成績を残す', '<ul><li>大会一覧の「記録」タブに、終わった大会が年と月ごとに並び、自分の成績が出ます。ほかの人の成績は、大会を押すと見られます。</li><li>月の見出しを押すと、その月を閉じたり開いたりできます。</li><li>開催日の当日から、大会ページか「記録」タブの「成績を入れる」で、参加チーム数・成績・順位・ひとことを入れられます。</li><li>入れられるのは、その大会に出た人・大会を登録した人・管理者です。あとから何度でも直せます。</li><li><b>中位・下位トーナメント</b>：「トーナメント」で中位か下位を選ぶと、「下位トーナメント 優勝」のように残ります。順位は大会全体での順位を入れてください。入賞の回数には数えません。</li><li><b>成績の色</b>：上位（本戦）の1位は金、2位は銀、3位は銅です。予選敗退と棄権は灰色、それ以外は緑です。</li><li>全チームの成績がそろうと、大会は自動で「終了」になります。</li><li><b>何大会もまとめて入れる</b>：「記録」タブの「まとめて記録する」で、出た大会を開いてメンバーと成績を選び（参加チーム数も入れられます）、最後に1回で保存します。書きかけはこの端末に残ります。同じ画面で大会のリンクも貼れます。</li><li><b>大会だけをまとめて追加する</b>（管理者）：「＋ 大会をまとめて追加」で、開催日と大会名を1行ずつ入れます。リンクも一緒に貼れます。</li><li><b>アプリを使う前の大会</b>：「記録」タブの「＋ 過去の大会を記録する」から、チームやメンバーもまとめて入れられます。自分が出ていない大会でも入れられます。</li><li><b>もうある大会に自分の記録を足す</b>：大会ページの「結果」で「＋ 自分のチームを足す」を押します。足したチームは、そのメンバーなら誰でも「直す」から直せます。</li><li><b>メンバー別</b>：名前を選ぶと、出場回数・入賞回数・優勝・2位・3位それぞれの回数・これまでの成績を見られます。</li><li><b>大会のリンク</b>：対戦表や結果のスプレッドシートのURLを3つまで入れられます。メンバーなら誰でも、大会ページの「＋ リンクを足す」か「まとめて記録する」から足せます。直したり消したりできるのは、大会や成績を直せる人です。</li></ul>'],
@@ -1304,6 +1361,19 @@ var BOOT = <?!= bootJson ?>;
       if (!sel.value) return toast('追加する人を選んでください。', true);
       return act('addMember', [S.me.id, d.add, sel.value], sel.options[sel.selectedIndex].text + 'さんを追加しました');
     }
+    if (d.invite) {
+      return askInvite(document.querySelector('[data-addsel="' + d.invite + '"]'), function (uid, v, msg) { act('inviteMember', [S.me.id, d.invite, uid, v, newClientId('I')], msg); });
+    }
+    if (el.id === 'invFirst') {
+      return askInvite($('invSel'), function (uid, v, msg) { act('inviteWithNewTeam', [S.me.id, S.tid, uid, v, newClientId('TM'), newClientId('I')], msg); });
+    }
+    if (d.invline) return openLine(inviteText(d.invline));
+    if (d.invdel) return act('cancelInvite', [S.me.id, d.invdel], '招待を取り消しました');
+    if (d.invok) {
+      var joined = act('answerInvite', [S.me.id, d.invok, true]);
+      return joined.ok ? toast(joined.data.confirmed ? 'ペアが確定しました' : 'チームに入りました') : undefined;
+    }
+    if (d.invng) return confirmBox('この招待を見送りますか？').then(function (y) { if (y) act('answerInvite', [S.me.id, d.invng, false], '見送りました'); });
     if (d.guest) {
       return askText('サークル外の人の名前', '').then(function (v) {
         if (v !== null && v.trim()) act('addGuest', [S.me.id, d.guest, v, newClientId('M')], v.trim() + 'さん（サークル外）を追加しました');
@@ -1321,11 +1391,7 @@ var BOOT = <?!= bootJson ?>;
       var cur = b.teams.filter(function (x) { return x.id === d.rename; })[0];
       return askText('新しいチーム名', cur ? cur.name : '').then(function (v) { if (v !== null && v.trim()) act('renameTeam', [S.me.id, d.rename, v], '名前を変えました'); });
     }
-    if (el.id === 'shareLine') {
-      var url = 'https://line.me/R/share?text=' + encodeURIComponent(shareText());
-      var a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
-      return;
-    }
+    if (el.id === 'shareLine') return openLine(shareText());
     if (el.id === 'copyLink') return copy(shareText(), '案内文とリンクをコピーしました');
     if (el.id === 'tstatSave') {
       var st = $('tstat').value;

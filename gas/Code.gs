@@ -13,8 +13,8 @@ function SheetDb(ss) {
 
 SheetDb.prototype.sheet_ = function (table) {
   var sh = this.ss.getSheetByName(SHEET_NAMES[table]);
-  // 「成績」はあとから増えたシート。なければここで作る（初期設定をやり直さなくても動くように）
-  if (!sh && table === 'results') sh = createSheet_(this.ss, table);
+  // 「成績」「招待」はあとから増えたシート。なければここで作る（初期設定をやり直さなくても動くように）
+  if (!sh && (table === 'results' || table === 'invites')) sh = createSheet_(this.ss, table);
   if (!sh) throw new AppError('シート「' + SHEET_NAMES[table] + '」がありません。メニューの「大会ボード」→「初期設定」を実行してください。');
   return sh;
 };
@@ -156,7 +156,8 @@ var WRITE_APIS = {
   createTournament: apiCreateTournament, setTournamentStatus: apiSetTournamentStatus,
   registerUser: apiRegisterUser, reviewUser: apiReviewUser,
   updateTournament: apiUpdateTournament, addGuest: apiAddGuest, saveResults: apiSaveResults, savePastRecord: apiSavePastRecord,
-  savePastTeam: apiSavePastTeam, addPastTournaments: apiAddPastTournaments, addLink: apiAddLink
+  savePastTeam: apiSavePastTeam, addPastTournaments: apiAddPastTournaments, addLink: apiAddLink,
+  inviteMember: apiInviteMember, inviteWithNewTeam: apiInviteWithNewTeam, answerInvite: apiAnswerInvite, cancelInvite: apiCancelInvite
 };
 
 /**
@@ -228,16 +229,16 @@ function setup() {
   ss.toast(msg, '大会ボード', 10); // alert はエディタから実行すると返事待ちで止まるため、消える通知にする
 }
 
-/** 試したあと本番に切り替えるとき用。大会・参加意思・チーム・所属・成績・操作記録の中身を消します */
+/** 試したあと本番に切り替えるとき用。大会・参加意思・チーム・所属・成績・招待・操作記録の中身を消します */
 function resetData() {
   var ui = null;
   try { ui = SpreadsheetApp.getUi(); } catch (e) {}
   if (ui) {
-    var res = ui.alert('大会データを空にします', '大会・参加意思・チーム・所属・成績・操作記録の中身を消します（メンバーは残します）。元に戻せません。続けますか？', ui.ButtonSet.OK_CANCEL);
+    var res = ui.alert('大会データを空にします', '大会・参加意思・チーム・所属・成績・招待・操作記録の中身を消します（メンバーは残します）。元に戻せません。続けますか？', ui.ButtonSet.OK_CANCEL);
     if (res !== ui.Button.OK) return;
   }
   var ss = SpreadsheetApp.getActive();
-  ['tournaments', 'entries', 'teams', 'team_members', 'results', 'log'].forEach(function (table) {
+  ['tournaments', 'entries', 'teams', 'team_members', 'results', 'invites', 'log'].forEach(function (table) {
     var sh = ss.getSheetByName(SHEET_NAMES[table]);
     if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, sh.getMaxColumns()).clearContent();
   });
