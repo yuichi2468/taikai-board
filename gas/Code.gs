@@ -157,7 +157,7 @@ var WRITE_APIS = {
   registerUser: apiRegisterUser, reviewUser: apiReviewUser,
   updateTournament: apiUpdateTournament, addGuest: apiAddGuest, saveResults: apiSaveResults, savePastRecord: apiSavePastRecord,
   savePastTeam: apiSavePastTeam, addPastTournaments: apiAddPastTournaments, addLink: apiAddLink,
-  inviteMember: apiInviteMember, answerInvite: apiAnswerInvite, cancelInvite: apiCancelInvite
+  inviteMember: apiInviteMember, inviteWithNewTeam: apiInviteWithNewTeam, answerInvite: apiAnswerInvite, cancelInvite: apiCancelInvite
 };
 
 /**

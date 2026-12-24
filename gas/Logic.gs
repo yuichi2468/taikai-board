@@ -901,22 +901,40 @@ function apiInviteMember(db, actorId, teamId, userId, message, wantedId) {
   if (!inviteOpen_(db, t)) fail_('この大会は受付が終わっているため、招待できません。');
   if (team.status === TEAM_STATUS.DONE) fail_('確定済みのチームです。招待するには、先に確定を解除してください。');
   if (joinedMembers_(db, teamId).length >= t.max) fail_('このチームはもう最大人数（' + t.max + '人）です。');
-  var target = requireUser_(db, userId);
-  if (isMemberOf_(db, teamId, target.id)) fail_(target.name + 'さんはもうこのチームにいます。');
-  var e = entryOf_(db, t.id, target.id);
-  if (e && e.intent === INTENT.NO) fail_(target.name + 'さんは「出ない」と回答しています。');
-  var waiting = db.all('invites').filter(function (v) { return v.status === I_STATUS.WAIT; });
-  if (waiting.some(function (v) { return v.teamId === teamId && v.userId === target.id; })) fail_(target.name + 'さんはもう招待しています。返事を待ってください。');
-  var clash = joinedOnDate_(db, t.date, target.id);
-  if (clash && !isAloneIn_(db, clash.teamId, target.id)) fail_(target.name + 'さんは同じ日の大会ですでにチームに所属しています。');
-  // お互いに招待し合うと、どちらの返事を待つのか分からなくなる
-  if (clash && isAloneIn_(db, teamId, actor.id) && waiting.some(function (v) { return v.teamId === clash.teamId && v.userId === actor.id; })) {
-    fail_(target.name + 'さんからも招待が届いています。届いている招待の「参加する」を押してください。');
-  }
+  var target = checkInvitee_(db, actor, t, teamId, userId);
   var id = pickId_(db, 'invites', wantedId, 'I');
   db.insert('invites', { id: id, tournamentId: t.id, teamId: teamId, userId: target.id, userName: target.name, invitedBy: actor.id, message: cleanText_(message, 50), status: I_STATUS.WAIT, createdAt: db.now(), answeredAt: '' });
   log_(db, actor, '招待', t.name + '：' + teamLabel_(db, team) + ' に ' + target.name);
   return { inviteId: id };
+}
+
+/** まだチームがない人が招待する。自分1人の募集中チームを作り、そこから招待する */
+function apiInviteWithNewTeam(db, actorId, tid, userId, message, wantedTeamId, wantedId) {
+  var actor = requireUser_(db, actorId);
+  var t = requireTournament_(db, tid);
+  if (t.format === FORMAT.SOLO) fail_('個人戦では招待できません。');
+  if (!inviteOpen_(db, t)) fail_('この大会は受付が終わっているため、招待できません。');
+  checkInvitee_(db, actor, t, '', userId); // 招待できない相手のときに、チームだけできてしまわないよう先に確かめる
+  var teamId = apiCreateTeam(db, actorId, tid, '', wantedTeamId).teamId;
+  return { teamId: teamId, inviteId: apiInviteMember(db, actorId, teamId, userId, message, wantedId).inviteId };
+}
+
+/** 招待してよい相手かを確かめる。teamId が空なら、これから自分1人のチームを作るところ */
+function checkInvitee_(db, actor, t, teamId, userId) {
+  var target = requireUser_(db, userId);
+  if (target.id === actor.id) fail_('自分は招待できません。');
+  if (teamId && isMemberOf_(db, teamId, target.id)) fail_(target.name + 'さんはもうこのチームにいます。');
+  var e = entryOf_(db, t.id, target.id);
+  if (e && e.intent === INTENT.NO) fail_(target.name + 'さんは「出ない」と回答しています。');
+  var waiting = db.all('invites').filter(function (v) { return v.status === I_STATUS.WAIT; });
+  if (teamId && waiting.some(function (v) { return v.teamId === teamId && v.userId === target.id; })) fail_(target.name + 'さんはもう招待しています。返事を待ってください。');
+  var clash = joinedOnDate_(db, t.date, target.id);
+  if (clash && !isAloneIn_(db, clash.teamId, target.id)) fail_(target.name + 'さんは同じ日の大会ですでにチームに所属しています。');
+  // お互いに招待し合うと、どちらの返事を待つのか分からなくなる
+  if (clash && (!teamId || isAloneIn_(db, teamId, actor.id)) && waiting.some(function (v) { return v.teamId === clash.teamId && v.userId === actor.id; })) {
+    fail_(target.name + 'さんからも招待が届いています。届いている招待の「参加する」を押してください。');
+  }
+  return target;
 }
 
 function requireWaiting_(db, inviteId) {

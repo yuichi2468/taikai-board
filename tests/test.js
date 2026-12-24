@@ -208,6 +208,14 @@ ok(!A('saveResults',['U004','TBRACK00001',{results:[{teamId:low,grade:'優勝',b
   ok(r.ok && r.data.confirmed && v.teams.length===1 && v.teams[0].status==='確定' && v.teams[0].count===2 && v.me.intent==='出る','accept confirms the pair '+(r.error||''));
   ok(st(i1)==='参加' && st(i3)==='募集終了' && st(i4)==='募集終了','other invites end');
   ok(B('T002','U006').me.endedInvites.join()==='あかさたな' && inbox('U006').length===0 && /終わりました/.test(I('answerInvite','U006',i3,true).error),'late answer is told it ended');
+  // チームがなくても招待でき、自分のチームが一緒にできる
+  const n=()=>d.all('teams').length, n0=n();
+  ok(!I('inviteWithNewTeam','U003','T002','U012','').ok && !I('inviteWithNewTeam','U003','T002','U003','').ok && !I('inviteWithNewTeam','U003','T003','U004','').ok && n()===n0,'refused invite leaves no team behind');
+  r=I('inviteWithNewTeam','U003','T002','U004','やろう','TMNEWTEAM001','INEWINV0001'); v=B('T002','U003');
+  ok(r.ok && r.data.teamId==='TMNEWTEAM001' && r.data.inviteId==='INEWINV0001' && v.me.teamId==='TMNEWTEAM001' && v.me.intent==='出る' && inbox('U004')[0].byName==='鈴木','invite without a team makes one '+(r.error||''));
+  r=I('inviteWithNewTeam','U004','T002','U003',''); ok(!r.ok && /届いている/.test(r.error) && n()===n0+1,'mutual invite without a team');
+  ok(!I('inviteWithNewTeam','U003','T002','U005','').ok,'someone with a team uses that team');
+  I('answerInvite','U004','INEWINV0001',false); ok(B('T002','U003').me.teamId==='TMNEWTEAM001','team stays after a decline');
   // チーム戦（3〜4人）
   const tm=(u,o)=>I('createTournament',u,Object.assign({name:'招待テスト',date:d.all('tournaments')[1].date.replace(/^\d+/,y=>+y+1),format:'チーム',min:3,max:4},o)).data.tournamentId;
   const t1=tm('U001'), t2=tm('U001',{name:'同じ日'}), a=team('U001',t1), c=team('U002',t2);
