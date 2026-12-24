@@ -610,19 +610,27 @@ function apiBootstrap(db, userId) {
   var me = userId ? findById_(db, 'users', userId) : null;
   var entries = db.all('entries');
   var activeCount = users.length;
+  var isActive = {}, liveTeam = {}, inTeam = {};
+  users.forEach(function (u) { isActive[u.id] = true; });
+  db.all('teams').forEach(function (tm) { if (tm.status !== TEAM_STATUS.CANCEL) liveTeam[tm.id] = true; });
+  db.all('team_members').forEach(function (m) { if (m.status === M_STATUS.JOINED && liveTeam[m.teamId] && !isGuest_(m)) inTeam[m.tournamentId + '|' + m.userId] = true; });
   var tournaments = db.all('tournaments').filter(function (t) { return t.id && t.status !== T_STATUS.CANCEL; }).map(function (t) {
-    var yes = 0, answered = 0, myIntent = '';
+    var yes = 0, seeking = 0, answered = 0, myIntent = '';
     entries.forEach(function (e) {
       if (e.tournamentId !== t.id) return;
       answered++;
-      if (e.intent === INTENT.YES) yes++;
+      if (e.intent === INTENT.YES) {
+        yes++;
+        // 大会ページの「チーム探し中」と同じ数え方（「出る」と答えて、まだチームに入っていない人）
+        if (isActive[e.userId] && !inTeam[t.id + '|' + e.userId]) seeking++;
+      }
       if (me && e.userId === me.id) myIntent = e.intent;
     });
     var myTeam = me ? joinedInTournament_(db, t.id, me.id) : null;
     return {
       id: t.id, name: t.name, date: t.date, venue: t.venue, organizer: t.organizer, format: t.format,
       status: t.status, answerDeadline: t.answerDeadline, teamDeadline: t.teamDeadline,
-      createdBy: t.createdBy || '', yes: yes, unanswered: Math.max(0, activeCount - answered), myIntent: myIntent,
+      createdBy: t.createdBy || '', yes: yes, seeking: t.format === FORMAT.SOLO ? 0 : seeking, unanswered: Math.max(0, activeCount - answered), myIntent: myIntent,
       myTeam: myTeam ? { name: teamLabel_(db, myTeam.team), status: myTeam.team.status } : null,
       isPast: isPast_(db, t), links: parseLinks_(t.links), record: isPast_(db, t) ? recordView_(db, t, me) : null
     };
