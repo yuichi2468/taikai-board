@@ -8,6 +8,8 @@ var INTENT = { YES: '出る', MAYBE: '検討中', NO: '出ない' };
 var FORMAT = { SOLO: '個人', PAIR: 'ペア', TEAM: 'チーム' };
 var T_STATUS = { OPEN: '受付中', CLOSED: '締切', DONE: '終了', CANCEL: '取消' };
 var TEAM_STATUS = { OPEN: '募集中', DONE: '確定', CANCEL: '取消' };
+/** 招待の状態。ENDED は、返事の前に満員・確定・解散になったもの */
+var I_STATUS = { WAIT: '招待中', JOINED: '参加', DECLINED: '見送り', CANCEL: '取消', ENDED: '募集終了' };
 var M_STATUS = { JOINED: '参加', LEFT: '離脱' };
 /** 成績の選択肢。並びは画面の選択肢の順 */
 var GRADES = ['優勝', '準優勝', '3位', 'ベスト4', '準決勝敗退', 'ベスト8', 'ベスト16', '決勝トーナメント進出', '2回戦敗退', '1回戦敗退', '予選敗退', '棄権', 'その他'];
@@ -52,13 +54,17 @@ var SCHEMA = {
     ['id', 'ID'], ['tournamentId', '大会ID'], ['teamId', 'チームID'], ['grade', '成績'], ['rank', '順位'],
     ['note', 'ひとこと'], ['updatedBy', '入力した人ID'], ['updatedAt', '更新日時'], ['bracket', 'トーナメント']
   ],
+  invites: [
+    ['id', 'ID'], ['tournamentId', '大会ID'], ['teamId', 'チームID'], ['userId', 'メンバーID'], ['userName', '名前（表示用）'],
+    ['invitedBy', '招待した人ID'], ['message', 'ひとこと'], ['status', '状態'], ['createdAt', '招待日時'], ['answeredAt', '返事日時']
+  ],
   log: [
     ['id', 'ID'], ['at', '日時'], ['userId', '操作した人ID'], ['userName', '操作した人'], ['action', '操作'], ['detail', '内容']
   ]
 };
 
 var SHEET_NAMES = {
-  users: 'メンバー', tournaments: '大会', entries: '参加意思', teams: 'チーム', team_members: '所属', results: '成績', log: '操作記録'
+  users: 'メンバー', tournaments: '大会', entries: '参加意思', teams: 'チーム', team_members: '所属', results: '成績', invites: '招待', log: '操作記録'
 };
 
 /** 画面側が作ったIDを使う（保存前から同じIDで操作を続けられるように）。使えなければ新しく作る */
@@ -70,7 +76,7 @@ function pickId_(db, table, wanted, prefix) {
 /** 画面に渡す全データ（操作記録は除く） */
 function apiSnapshot(db) {
   var out = {};
-  ['users', 'tournaments', 'entries', 'teams', 'team_members', 'results'].forEach(function (t) {
+  ['users', 'tournaments', 'entries', 'teams', 'team_members', 'results', 'invites'].forEach(function (t) {
     out[t] = db.all(t).map(function (r) { var o = {}; for (var k in r) o[k] = r[k]; return o; });
   });
   return out;
@@ -644,7 +650,7 @@ function apiBootstrap(db, userId) {
   // 管理者には、本人が自分で登録してまだ確認していない人を見せる
   var pendingUsers = meOk && me.role === ROLE.ADMIN ? activeUsers_(db).filter(function (u) { return isTrue_(u.selfRegistered) && !isTrue_(u.checked); })
     .map(function (u) { return { id: u.id, name: u.name, createdAt: u.createdAt }; }) : [];
-  return { users: users, tournaments: tournaments, pendingUsers: pendingUsers, me: meOk ? { id: me.id, name: me.name, isAdmin: me.role === ROLE.ADMIN } : null };
+  return { users: users, tournaments: tournaments, pendingUsers: pendingUsers, invites: meOk ? invitesFor_(db, me, '') : [], me: meOk ? { id: me.id, name: me.name, isAdmin: me.role === ROLE.ADMIN } : null };
 }
 
 function apiBoard(db, tid, userId) {
@@ -666,8 +672,11 @@ function apiBoard(db, tid, userId) {
       return { id: m.userId, name: u ? u.name : m.userName };
     });
     var leader = userById[tm.leaderId];
+    // 招待の状況は、そのチームのメンバーにだけ見せる
+    var mine = !!userId && members.some(function (m) { return !m.guest && m.id === userId; });
     return {
       id: tm.id, name: tm.name, label: tm.name || members.map(function (m) { return m.name; }).join('・'), status: tm.status, leaderId: tm.leaderId, leaderName: leader ? leader.name : '',
+      invites: mine ? teamInvites_(db, tm) : [],
       members: members, count: members.length, need: Math.max(0, t.min - members.length), room: Math.max(0, t.max - members.length)
     };
   });
@@ -706,6 +715,7 @@ function apiBoard(db, tid, userId) {
     groups: groups,
     me: me ? {
       id: me.id, isAdmin: isAdmin_(me), intent: myEntry ? myEntry.intent : '', comment: myEntry ? myEntry.comment : '',
+      invites: invitesFor_(db, me, tid), endedInvites: inTeam[me.id] || (myEntry && myEntry.intent === INTENT.NO) ? [] : endedInvitesFor_(db, me, t),
       teamId: inTeam[me.id] || '', warning: sameDayWarning_(db, t, me.id)
     } : null
   };
@@ -740,6 +750,8 @@ function apiSaveEntry(db, actorId, tid, intent, comment) {
   }
 
   upsertEntry_(db, t, actor, intent, comment);
+  // 「出ない」と答えたら、この大会で届いている招待も見送りにする
+  if (intent === INTENT.NO) closeInvites_(db, function (v) { return v.userId === actor.id && v.tournamentId === tid; }, I_STATUS.DECLINED);
   log_(db, actor, '参加意思', t.name + '：' + intent + (comment ? '（' + comment + '）' : ''));
   return { warning: warning };
 }
@@ -805,7 +817,155 @@ function apiAddMember(db, actorId, teamId, userId) {
   var e = entryOf_(db, t.id, target.id);
   if (!e || e.intent !== INTENT.YES) upsertEntry_(db, t, target, INTENT.YES);
   db.insert('team_members', { id: db.newId('M'), teamId: teamId, tournamentId: t.id, userId: target.id, userName: target.name, status: M_STATUS.JOINED, createdAt: db.now() });
+  settleJoined_(db, t, team, target.id);
   log_(db, actor, 'メンバー追加', t.name + '：' + teamLabel_(db, team) + ' に ' + target.name);
+  return {};
+}
+
+// ───────────── 招待 ─────────────
+
+/** 返事待ちの招待のうち、条件に合うものの状態を変える */
+function closeInvites_(db, match, status) {
+  db.all('invites').forEach(function (v) {
+    if (v.status === I_STATUS.WAIT && match(v)) db.update('invites', v.id, { status: status, answeredAt: db.now() });
+  });
+}
+
+function endTeamInvites_(db, teamId) { closeInvites_(db, function (v) { return v.teamId === teamId; }, I_STATUS.ENDED); }
+
+function endInvitesIfFull_(db, t, teamId) { if (joinedMembers_(db, teamId).length >= t.max) endTeamInvites_(db, teamId); }
+
+/** チームに入った人の招待を片づける。入ったチームのものは「参加」、同じ日のほかの招待は取り消す */
+function settleJoined_(db, t, team, userId) {
+  var sameDay = {};
+  db.all('tournaments').forEach(function (o) { if (o.date === t.date) sameDay[o.id] = true; });
+  closeInvites_(db, function (v) { return v.userId === userId && v.teamId === team.id; }, I_STATUS.JOINED);
+  closeInvites_(db, function (v) { return v.userId === userId && sameDay[v.tournamentId]; }, I_STATUS.CANCEL);
+  endInvitesIfFull_(db, t, team.id);
+}
+
+/** 招待のやりとりができるのは、受付中で、まだ終わっていない大会だけ */
+function inviteOpen_(db, t) { return t.status === T_STATUS.OPEN && !isPast_(db, t); }
+
+/** 募集中で、メンバーが本人だけのチームか（ほかのチームに参加するとき、自動で解散してよい） */
+function isAloneIn_(db, teamId, userId) {
+  var team = findById_(db, 'teams', teamId), members = joinedMembers_(db, teamId);
+  return !!team && team.status === TEAM_STATUS.OPEN && members.length === 1 && members[0].userId === userId;
+}
+
+function inviterName_(db, v) {
+  var u = findById_(db, 'users', v.invitedBy);
+  return u ? u.name : '';
+}
+
+/** その人に届いている、返事のできる招待。tid が空なら全部の大会 */
+function invitesFor_(db, me, tid) {
+  return db.all('invites').filter(function (v) {
+    return v.userId === me.id && v.status === I_STATUS.WAIT && (!tid || v.tournamentId === tid);
+  }).map(function (v) {
+    var t = findById_(db, 'tournaments', v.tournamentId), team = findById_(db, 'teams', v.teamId);
+    if (!t || !team || team.status !== TEAM_STATUS.OPEN || !inviteOpen_(db, t)) return null;
+    return {
+      id: v.id, tournamentId: t.id, tournamentName: t.name, date: t.date, venue: t.venue, format: t.format,
+      byName: inviterName_(db, v), teamName: team.name, members: joinedMembers_(db, team.id).map(function (m) { return m.userName; }), message: v.message
+    };
+  }).filter(Boolean).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+}
+
+/** 返事をする前に募集が終わった招待（招待した人の名前） */
+function endedInvitesFor_(db, me, t) {
+  if (!inviteOpen_(db, t)) return [];
+  var last = {};
+  db.all('invites').forEach(function (v) { if (v.userId === me.id && v.tournamentId === t.id) last[v.teamId] = v; });
+  return Object.keys(last).filter(function (k) { return last[k].status === I_STATUS.ENDED; }).map(function (k) { return inviterName_(db, last[k]); });
+}
+
+/** チームが出した招待のうち、返事待ちと見送り。同じ人を何度か招待したときは最後の1件 */
+function teamInvites_(db, team) {
+  var t = findById_(db, 'tournaments', team.tournamentId);
+  if (team.status !== TEAM_STATUS.OPEN || !inviteOpen_(db, t)) return [];
+  var last = {};
+  db.all('invites').forEach(function (v) { if (v.teamId === team.id) last[v.userId] = v; });
+  return Object.keys(last).map(function (k) { return last[k]; }).filter(function (v) {
+    return (v.status === I_STATUS.WAIT || v.status === I_STATUS.DECLINED) && !isMemberOf_(db, team.id, v.userId);
+  }).map(function (v) { return { id: v.id, name: v.userName, status: v.status, createdAt: v.createdAt }; });
+}
+
+/** チームに招待する。本人が「参加する」と返事をするまで、チームには入らない */
+function apiInviteMember(db, actorId, teamId, userId, message, wantedId) {
+  var actor = requireUser_(db, actorId);
+  var team = findById_(db, 'teams', teamId);
+  if (!team || team.status === TEAM_STATUS.CANCEL) fail_('チームが見つかりません。');
+  if (!isMemberOf_(db, teamId, actor.id)) fail_('招待できるのは、チームのメンバーだけです。');
+  var t = requireTournament_(db, team.tournamentId);
+  if (!inviteOpen_(db, t)) fail_('この大会は受付が終わっているため、招待できません。');
+  if (team.status === TEAM_STATUS.DONE) fail_('確定済みのチームです。招待するには、先に確定を解除してください。');
+  if (joinedMembers_(db, teamId).length >= t.max) fail_('このチームはもう最大人数（' + t.max + '人）です。');
+  var target = requireUser_(db, userId);
+  if (isMemberOf_(db, teamId, target.id)) fail_(target.name + 'さんはもうこのチームにいます。');
+  var e = entryOf_(db, t.id, target.id);
+  if (e && e.intent === INTENT.NO) fail_(target.name + 'さんは「出ない」と回答しています。');
+  var waiting = db.all('invites').filter(function (v) { return v.status === I_STATUS.WAIT; });
+  if (waiting.some(function (v) { return v.teamId === teamId && v.userId === target.id; })) fail_(target.name + 'さんはもう招待しています。返事を待ってください。');
+  var clash = joinedOnDate_(db, t.date, target.id);
+  if (clash && !isAloneIn_(db, clash.teamId, target.id)) fail_(target.name + 'さんは同じ日の大会ですでにチームに所属しています。');
+  // お互いに招待し合うと、どちらの返事を待つのか分からなくなる
+  if (clash && isAloneIn_(db, teamId, actor.id) && waiting.some(function (v) { return v.teamId === clash.teamId && v.userId === actor.id; })) {
+    fail_(target.name + 'さんからも招待が届いています。届いている招待の「参加する」を押してください。');
+  }
+  var id = pickId_(db, 'invites', wantedId, 'I');
+  db.insert('invites', { id: id, tournamentId: t.id, teamId: teamId, userId: target.id, userName: target.name, invitedBy: actor.id, message: cleanText_(message, 50), status: I_STATUS.WAIT, createdAt: db.now(), answeredAt: '' });
+  log_(db, actor, '招待', t.name + '：' + teamLabel_(db, team) + ' に ' + target.name);
+  return { inviteId: id };
+}
+
+function requireWaiting_(db, inviteId) {
+  var v = findById_(db, 'invites', inviteId);
+  if (!v) fail_('招待が見つかりません。画面を最新にしてください。');
+  if (v.status === I_STATUS.ENDED) fail_('この招待は、募集が終わりました。');
+  if (v.status === I_STATUS.CANCEL) fail_('この招待は取り消されました。');
+  if (v.status !== I_STATUS.WAIT) fail_('この招待はもう返事が済んでいます。');
+  return v;
+}
+
+/** 招待された本人が返事をする。ペア戦は、2人そろった時点で確定する */
+function apiAnswerInvite(db, actorId, inviteId, accept) {
+  var actor = requireUser_(db, actorId);
+  var v = requireWaiting_(db, inviteId);
+  if (v.userId !== actor.id) fail_('返事ができるのは、招待された本人だけです。');
+  var t = requireTournament_(db, v.tournamentId);
+  var team = findById_(db, 'teams', v.teamId);
+  if (!accept) {
+    db.update('invites', v.id, { status: I_STATUS.DECLINED, answeredAt: db.now() });
+    log_(db, actor, '招待を見送る', t.name + '：' + (team ? teamLabel_(db, team) : ''));
+    return {};
+  }
+  if (!inviteOpen_(db, t)) fail_('この大会は受付が終わっているため、参加できません。');
+  if (!team || team.status !== TEAM_STATUS.OPEN || joinedMembers_(db, team.id).length >= t.max) fail_('この招待は、募集が終わりました。');
+  var clash = joinedOnDate_(db, t.date, actor.id);
+  if (clash) {
+    if (!isAloneIn_(db, clash.teamId, actor.id)) fail_('同じ日の大会ですでにチームに所属しています。先に今のチームを抜けてください。');
+    db.update('team_members', clash.id, { status: M_STATUS.LEFT });
+    db.update('teams', clash.teamId, { status: TEAM_STATUS.CANCEL });
+    endTeamInvites_(db, clash.teamId);
+  }
+  var e = entryOf_(db, t.id, actor.id);
+  if (!e || e.intent !== INTENT.YES) upsertEntry_(db, t, actor, INTENT.YES);
+  db.insert('team_members', { id: db.newId('M'), teamId: team.id, tournamentId: t.id, userId: actor.id, userName: actor.name, status: M_STATUS.JOINED, createdAt: db.now() });
+  settleJoined_(db, t, team, actor.id);
+  var confirmed = t.format === FORMAT.PAIR && joinedMembers_(db, team.id).length === t.max;
+  if (confirmed) db.update('teams', team.id, { status: TEAM_STATUS.DONE, confirmedAt: db.now() });
+  log_(db, actor, '招待に参加', t.name + '：' + teamLabel_(db, team) + (confirmed ? '（ペア確定）' : ''));
+  return { confirmed: confirmed };
+}
+
+/** 返事が来る前の招待を取り消す（チームのメンバーなら誰でも） */
+function apiCancelInvite(db, actorId, inviteId) {
+  var actor = requireUser_(db, actorId);
+  var v = requireWaiting_(db, inviteId);
+  if (!isMemberOf_(db, v.teamId, actor.id)) fail_('取り消せるのは、チームのメンバーだけです。');
+  db.update('invites', v.id, { status: I_STATUS.CANCEL, answeredAt: db.now() });
+  log_(db, actor, '招待を取り消す', requireTournament_(db, v.tournamentId).name + '：' + v.userName);
   return {};
 }
 
@@ -824,6 +984,7 @@ function apiAddGuest(db, actorId, teamId, name, wantedId) {
   if (members.some(function (m) { return isGuest_(m) && normName_(m.userName) === normName_(name); })) fail_('「' + name + '」さんはもうこのチームにいます。');
   var id = pickId_(db, 'team_members', wantedId, 'M');
   db.insert('team_members', { id: id, teamId: teamId, tournamentId: t.id, userId: '', userName: name, status: M_STATUS.JOINED, createdAt: db.now(), guest: 'TRUE' });
+  endInvitesIfFull_(db, t, teamId);
   log_(db, actor, 'サークル外の人を追加', t.name + '：' + teamLabel_(db, team) + ' に ' + name + '（サークル外）');
   return { memberId: id };
 }
@@ -852,6 +1013,7 @@ function apiRemoveMember(db, actorId, teamId, userId) {
     // サークルのメンバーが誰もいなくなったらチームは取消にする（行は消さない）
     members.forEach(function (m) { db.update('team_members', m.id, { status: M_STATUS.LEFT }); });
     db.update('teams', team.id, { status: TEAM_STATUS.CANCEL });
+    endTeamInvites_(db, team.id);
     log_(db, actor, 'チーム解散', t.name + '：' + label);
     return { disbanded: true };
   }
@@ -883,6 +1045,7 @@ function apiSetTeamConfirmed(db, actorId, teamId, confirmed) {
     if (n < t.min) fail_('あと' + (t.min - n) + '人そろうと確定できます（最小' + t.min + '人）。');
     if (n > t.max) fail_('最大人数（' + t.max + '人）を超えています。');
     db.update('teams', teamId, { status: TEAM_STATUS.DONE, confirmedAt: db.now() });
+    endTeamInvites_(db, teamId);
     log_(db, actor, 'チーム確定', t.name + '：' + teamLabel_(db, team) + '（' + n + '人）');
   } else {
     db.update('teams', teamId, { status: TEAM_STATUS.OPEN, confirmedAt: '' });

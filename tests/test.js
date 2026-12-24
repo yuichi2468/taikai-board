@@ -183,5 +183,47 @@ const low=b.record.teams.find(x=>x.bracket==='下位').id;
 r=A('saveResults',['U004','TBRACK00001',{results:[{teamId:low,grade:'ベスト4',rank:'',note:''}]}]); ok(r.ok && /下位ベスト4/.test(bt()),'old screen keeps the bracket '+(r.error||bt()));
 r=A('saveResults',['U004','TBRACK00001',{results:[{teamId:low,grade:'優勝',bracket:'',rank:'',note:''}]}]); ok(r.ok && !/下位/.test(bt()) && /優勝1,優勝1/.test(bt()),'back to the main bracket '+bt());
 ok(!A('saveResults',['U004','TBRACK00001',{results:[{teamId:low,grade:'優勝',bracket:'謎',rank:'',note:''}]}]).ok,'unknown bracket is refused');
+// 招待（ペア戦は T002、チーム戦は T001 とは別に新しく作る）
+{
+  const d=new ctx.MemoryDb(); ctx.seedSample_(d,new Date());
+  const I=(n,...a)=>ctx.demoApi(d,n,a), B=(tid,u)=>I('board',tid,u).data, inbox=u=>I('bootstrap',u).data.invites;
+  const st=id=>d.all('invites').find(x=>x.id===id).status;
+  const team=(u,tid)=>I('createTeam',u,tid,'').data.teamId;
+  const inv=(u,tm,to,msg)=>I('inviteMember',u,tm,to,msg||'');
+  const p1=team('U001','T002');
+  r=inv('U001',p1,'U012','=一緒に'); const i1=r.data.inviteId;
+  ok(r.ok && B('T002','U001').teams[0].count===1 && inbox('U012').length===1 && inbox('U012')[0].message==='一緒に','invite waits for the answer '+(r.error||''));
+  ok(B('T002','U012').me.invites[0].byName==='あかさたな' && B('T001','U012').me.invites.length===0,'invite shows on its own board');
+  ok(B('T002','U001').teams[0].invites.length===1 && B('T002','U012').teams[0].invites.length===0 && B('T002','U002').teams[0].invites.length===0 && inbox('U002').length===0,'only the team sees who is invited, not even an admin');
+  ok(!inv('U001',p1,'U012').ok && !inv('U002',p1,'U005').ok && !inv('U001',p1,'U001').ok,'no double invite, members only');
+  ok(!I('answerInvite','U002',i1,true).ok && !I('cancelInvite','U002',i1).ok,'others cannot answer or cancel');
+  const i2=inv('U001',p1,'U005').data.inviteId, i3=inv('U001',p1,'U006').data.inviteId;
+  r=I('answerInvite','U005',i2,false); ok(r.ok && st(i2)==='見送り' && B('T002','U005').me.intent==='' && B('T002','U001').teams[0].invites.some(x=>x.name==='田中'&&x.status==='見送り'),'decline keeps the answer');
+  ok(!I('answerInvite','U005',i2,true).ok,'cannot answer twice');
+  // 1人で募集中の人も招待でき、参加すると1人のチームは解散する
+  const p2=team('U012','T002'), i4=inv('U012',p2,'U007').data.inviteId;
+  r=inv('U012',p2,'U001'); ok(!r.ok && /届いている/.test(r.error),'mutual invite points to the first one: '+r.error);
+  ok(!I('addMember','U001',p1,'U012').ok,'direct add still refuses someone with a team');
+  r=I('answerInvite','U012',i1,true); let v=B('T002','U012');
+  ok(r.ok && r.data.confirmed && v.teams.length===1 && v.teams[0].status==='確定' && v.teams[0].count===2 && v.me.intent==='出る','accept confirms the pair '+(r.error||''));
+  ok(st(i1)==='参加' && st(i3)==='募集終了' && st(i4)==='募集終了','other invites end');
+  ok(B('T002','U006').me.endedInvites.join()==='あかさたな' && inbox('U006').length===0 && /終わりました/.test(I('answerInvite','U006',i3,true).error),'late answer is told it ended');
+  // チーム戦（3〜4人）
+  const tm=(u,o)=>I('createTournament',u,Object.assign({name:'招待テスト',date:d.all('tournaments')[1].date.replace(/^\d+/,y=>+y+1),format:'チーム',min:3,max:4},o)).data.tournamentId;
+  const t1=tm('U001'), t2=tm('U001',{name:'同じ日'}), a=team('U001',t1), c=team('U002',t2);
+  const a3=inv('U001',a,'U003').data.inviteId, c3=inv('U002',c,'U003').data.inviteId, a4=inv('U001',a,'U004').data.inviteId, a5=inv('U001',a,'U005').data.inviteId, a6=inv('U001',a,'U006').data.inviteId;
+  ok(inbox('U003').length===2,'invites from two tournaments');
+  r=I('answerInvite','U003',a3,true); ok(r.ok && !r.data.confirmed && st(c3)==='取消' && B(t1,'U003').teams[0].status==='募集中','joining cancels same-day invites, team stays open');
+  ok(!inv('U002',c,'U003').ok,'cannot invite someone in a real team');
+  r=I('addMember','U003',a,'U004'); ok(r.ok && st(a4)==='参加','direct add settles the invite');
+  r=I('cancelInvite','U003',a6); ok(r.ok && st(a6)==='取消' && /取り消され/.test(I('answerInvite','U006',a6,true).error),'any member can cancel');
+  I('addGuest','U001',a,'外の人'); ok(st(a5)==='募集終了' && !inv('U001',a,'U007').ok,'full team ends invites');
+  const c7=inv('U002',c,'U007').data.inviteId; I('saveEntry','U007',t2,'出ない',''); ok(st(c7)==='見送り' && !inv('U002',c,'U007').ok,'answering no declines, and cannot be invited');
+  const c8=inv('U002',c,'U008').data.inviteId; I('setTournamentStatus','U001',t2,'締切');
+  ok(inbox('U008').length===0 && !I('answerInvite','U008',c8,true).ok && !inv('U002',c,'U009').ok,'closed tournament stops invites');
+  I('setTournamentStatus','U001',t2,'受付中'); I('removeMember','U002',c,'U002'); ok(st(c8)==='募集終了','disbanding ends invites');
+  const solo=I('saveEntry','U009','T003','出る',''); ok(solo.ok && !inv('U009',B('T003','U009').me.teamId,'U010').ok,'no invites in solo');
+  const old=new ctx.MemoryDb({users:d.t.users}); ok(ctx.demoApi(old,'bootstrap',['U001']).data.invites.length===0,'data without the invites sheet still works');
+}
 console.log('log rows',db.all('log').length, 'fails',fails);
 process.exit(fails?1:0);
