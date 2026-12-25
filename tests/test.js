@@ -12,14 +12,14 @@ ok(b.counts.yes===7,'yes count 7 (got '+b.counts.yes+')');
 ok(b.teams.length===2 && b.teams[0].status==='確定','confirmed team first');
 ok(b.groups.seeking.map(x=>x.name).join()==='山本,中村','seeking = 山本,中村 got '+b.groups.seeking.map(x=>x.name));
 ok(b.groups.unanswered.length===16-7-1-1,'unanswered 7 got '+b.groups.unanswered.length);
-// 一覧の「探し中」は大会ページと同じ人数。個人戦は対象外
+// 一覧の「探し中」は大会ページと同じ人数で、検討中の人も含む。個人戦は対象外
 const seek=id=>A('bootstrap',['U001']).data.tournaments.find(x=>x.id===id).seeking;
-ok(seek('T001')===2 && seek('T002')===1,'list shows seeking count got '+seek('T001')+','+seek('T002'));
+ok(seek('T001')===3 && b.counts.seeking===3 && seek('T002')===1,'list shows seeking count got '+seek('T001')+','+seek('T002'));
 // confirm with too few
 let r=A('setTeamConfirmed',['U006',b.teams[1].id,true]); ok(!r.ok && /あと1人/.test(r.error),'cannot confirm 2/3: '+r.error);
 // non-leader add
 r=A('addMember',['U008',b.teams[1].id,'U009']); ok(!r.ok,'non-leader cannot add');
-r=A('addMember',['U006',b.teams[1].id,'U008'],{tid:'T001',userId:'U006'}); ok(r.ok && r.board.groups.seeking.length===1,'leader adds seeking member'); ok(seek('T001')===1,'list seeking drops after joining');
+r=A('addMember',['U006',b.teams[1].id,'U008'],{tid:'T001',userId:'U006'}); ok(r.ok && r.board.groups.seeking.length===1,'leader adds seeking member'); ok(seek('T001')===2 && r.board.counts.seeking===2,'list seeking drops after joining');
 r=A('setTeamConfirmed',['U006',b.teams[1].id,true]); ok(r.ok,'confirm 3');
 r=A('addMember',['U001',b.teams[1].id,'U012']); ok(!r.ok && /確定済み/.test(r.error),'cannot add to confirmed');
 // person already in team cannot join another
