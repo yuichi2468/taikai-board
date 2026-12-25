@@ -1074,7 +1074,7 @@ var BOOT = <?!= bootJson ?>;
       go += sec(unit + '探し中（出る）', g.seeking.length, people(g.seeking, '「出る」と答えてチームがない人はここに出ます。', 'seek'));
       go += sec('募集中の' + unit, open.length, open.length ? '<div class="teams">' + open.map(function (x) { return teamHtml(x, b); }).join('') + '</div>' : '<p class="empty">ありません。</p>');
     }
-    go += sec(isSolo ? '検討中' : unit + '探し中（検討中）', g.maybe.length, people(g.maybe, 'いません。', 'maybe'));
+    go += sec('検討中', g.maybe.length, people(g.maybe, 'いません。', 'maybe'));
     if (!t.archive) h += zone('go', '参加希望', (isSolo ? 0 : g.seeking.length + openPeople) + g.maybe.length + '人', go);
     if (!t.archive) h += zone('rest', '未回答・不参加', g.unanswered.length + g.no.length + '人',
       sec('未回答', g.unanswered.length, people(g.unanswered, '全員回答済みです。', 'none')) +
