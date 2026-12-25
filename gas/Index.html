@@ -145,6 +145,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .st b{display:block;font-family:"M PLUS Rounded 1c",sans-serif;font-size:21px;line-height:1.4}.st span{font-size:12px;color:var(--sub)}
 button.st{color:var(--ink);font:inherit;min-height:0}.stats:not(.md) button.st b:after,.md button.st span:last-child:after{content:"›";color:var(--sub);margin-left:4px;font-weight:700}.md button.st span:last-child:after{color:inherit}.st.on{outline:3px solid var(--grass2);outline-offset:1px}.pz{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px}.md{margin-top:-6px}.md .st{display:flex;justify-content:center;align-items:baseline;gap:5px;padding:5px 4px}.md .st b{font-size:19px}.md .st[class*=" g"] span{color:inherit}
 .hs{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;line-height:1.4;overflow-wrap:anywhere}.hs+.hs{border-top:1px dashed var(--line)}
+.mgo{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:48px;padding:8px 14px;border:1px solid var(--line);font-size:15px}.mt+.mt{border-top:1px solid var(--line)}.mt>button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:50px;padding:8px 0;background:none;border-radius:0;font-size:16px;text-align:left;overflow-wrap:anywhere}.mt>button b{white-space:nowrap}.mt>button b:after{content:"▾";margin-left:8px;color:var(--sub);font-size:13px}.mt>button[aria-expanded=true] b:after{content:"▴"}.mt small,.mgo small{font-size:13px;font-weight:400;color:var(--sub);margin-left:2px}.mtl{padding:0 0 8px 12px;border-left:3px solid var(--okline);margin-bottom:10px}
 .hs .topen{font-size:16px}.hs>div{flex:1}
 .pt .slots{margin:8px 0}
 .pks{display:flex;flex-wrap:wrap;gap:6px}
@@ -372,7 +373,7 @@ var BOOT = <?!= bootJson ?>;
     $('meBtn').textContent = S.me ? S.me.name + ' ▾' : '名前を選ぶ';
     $('meBtn').title = S.me && S.me.isAdmin ? S.me.name + '（管理者）' : '';
     var demo = window.DEMO_API ? '<div class="demo"><span>デモ版です。サンプルのメンバーと大会が入っています。変更はこのブラウザにだけ保存されます。</span><button class="sm ghost" id="demoReset">最初の状態に戻す</button></div>' : '';
-    $('app').innerHTML = demo + (S.view === 'bulk' && S.bulk && S.me ? bulkHtml() : S.view === 'addT' && S.addT ? addHtml() : S.view === 'past' && S.past ? pastFormHtml(S.past) : S.view === 'record' && S.board ? recordFormHtml(S.board) : S.view === 'board' && S.board ? boardHtml(S.board) : listHtml());
+    $('app').innerHTML = demo + (S.view === 'bulk' && S.bulk && S.me ? bulkHtml() : S.view === 'addT' && S.addT ? addHtml() : S.view === 'past' && S.past ? pastFormHtml(S.past) : S.view === 'record' && S.board ? recordFormHtml(S.board) : S.view === 'board' && S.board ? boardHtml(S.board) : S.view === 'list' && S.mates && !S.showForm ? matesHtml() : listHtml());
     if (S.view === 'past' && $('pteams')) drawTeams();
     if ($('bulkSave')) drawBulk();
     if ($('addSave')) addFoot();
@@ -471,7 +472,7 @@ var BOOT = <?!= bootJson ?>;
   }
 
   // ───── メンバー別の成績 ─────
-  function memberHtml(past) {
+  function playedBy(past) {
     var played = {}, names = {}; // メンバーID → 出た大会。確定チームで出たものだけ数える
     S.users.forEach(function (u) { names[u.id] = u.name; });
     past.forEach(function (t) {
@@ -483,7 +484,37 @@ var BOOT = <?!= bootJson ?>;
         });
       });
     });
-    var who = names[S.who] ? S.who : S.me ? S.me.id : '';
+    return { played: played, names: names, who: names[S.who] ? S.who : S.me ? S.me.id : '' };
+  }
+  // メンバー別の一覧の1大会
+  function playedRow(r) {
+    return '<div class="hs"><div><span class="empty">' + esc(String(r.t.date).replace(/-0?/g, '/')) + (r.t.record.teamCount ? ' · ' + esc(r.t.record.teamCount + unitOf(r.t)) : '') + '</span>' +
+      '<button class="topen" data-open="' + esc(r.t.id) + '">' + esc(r.t.name) + '</button>' + (r.t.format === '個人' ? '' : '<span class="empty">' + esc(r.x.label) + '</span>') + '</div>' + badge(r.x) + '</div>';
+  }
+  // 一緒に出た人を、回数の多い順に。サークル外の人は名前で数える
+  function matesOf(p) {
+    var mates = {};
+    (p.played[p.who] || []).forEach(function (r) {
+      r.x.people.forEach(function (m) {
+        if (m.id === p.who) return;
+        var k = m.id || '外:' + m.name;
+        (mates[k] = mates[k] || { key: k, name: m.id ? p.names[m.id] : m.name, guest: !m.id, list: [] }).list.push(r);
+      });
+    });
+    return Object.keys(mates).map(function (k) { return mates[k]; }).sort(function (a, b) { return b.list.length - a.list.length || (a.name < b.name ? -1 : 1); });
+  }
+  // 一緒に出た人の画面（メンバー別から開く）。名前を押すと、その人と出た大会が下に開く
+  function matesHtml() {
+    var p = playedBy(pastList()), mates = matesOf(p);
+    return '<section class="hero"><button class="back" id="matesBack">← メンバー別</button><h2>' + esc(p.names[p.who] || '') + 'さんと一緒に出た人</h2></section>' +
+      (mates.length ? '<div class="card" style="padding:4px 14px">' + mates.map(function (m) {
+        var open = S.mate === m.key;
+        return '<div class="mt"><button data-mate="' + esc(m.key) + '" aria-expanded="' + open + '"><span>' + esc(m.name) + (m.guest ? '<small>（サークル外）</small>' : '') + '</span><b>' + m.list.length + '<small>回</small></b></button>' +
+          (open ? '<div class="mtl">' + m.list.map(playedRow).join('') + '</div>' : '') + '</div>';
+      }).join('') + '</div>' : '<p class="empty">一緒に出た人の記録はまだありません。</p>');
+  }
+  function memberHtml(past) {
+    var p = playedBy(past), played = p.played, names = p.names, who = p.who;
     var ids = Object.keys(names).sort(function (a, b) { return (played[b] ? 1 : 0) - (played[a] ? 1 : 0) || (names[a] < names[b] ? -1 : 1); });
     var h = '<label for="who" style="margin-top:0">メンバー</label><select id="who">' + (who ? '' : '<option value="">選んでください</option>') + ids.map(function (id) {
       return '<option value="' + esc(id) + '"' + (id === who ? ' selected' : '') + '>' + esc(names[id]) + (played[id] ? '（' + played[id].length + '回）' : '') + '</option>';
@@ -500,18 +531,17 @@ var BOOT = <?!= bootJson ?>;
       var c = 'st' + (cls || ''), body = '<b>' + esc(v) + '</b><span>' + l + '</span>';
       return k && prize(k).length ? '<button class="' + c + (pick === k ? ' on' : '') + '" data-prize="' + k + '" aria-pressed="' + (pick === k) + '">' + body + '</button>' : '<div class="' + c + '">' + body + '</div>';
     };
+    var mates = matesOf(p);
     var name = function (n) { return n === 1 ? '優勝' : n + '位'; };
     return h + '<div class="stats">' + st(list.length, '出場') + st(prize('all').length, '入賞（3位以内）', 'all') +
       st(best ? shortGrade(best.x) : 'まだ', '最高成績') + '</div><div class="stats md">' + [1, 2, 3].map(function (n) {
       var c = prize(n).length;
       return st(c, '回', String(n), c ? ' g' + n : '').replace('<b>', '<span>' + name(n) + '</span><b>');
     }).join('') + '</div>' +
+      (mates.length ? '<button class="card mgo" id="openMates"><span>一緒に出た人</span><b>' + mates.length + '<small>人 ›</small></b></button>' : '') +
       (pick ? '<div class="pz"><b class="r">' + (pick === 'all' ? '入賞した' : name(Number(pick)) + 'の') + '大会</b><button class="sm ghost" data-prize="">すべて表示</button></div>' : '') +
       '<div class="card" style="padding:4px 14px">' +
-      (pick ? prize(pick) : list).map(function (r) {
-        return '<div class="hs"><div><span class="empty">' + esc(String(r.t.date).replace(/-0?/g, '/')) + (r.t.record.teamCount ? ' · ' + esc(r.t.record.teamCount + unitOf(r.t)) : '') + '</span>' +
-          '<button class="topen" data-open="' + esc(r.t.id) + '">' + esc(r.t.name) + '</button>' + (r.t.format === '個人' ? '' : '<span class="empty">' + esc(r.x.label) + '</span>') + '</div>' + badge(r.x) + '</div>';
-      }).join('') + '</div>';
+      (pick ? prize(pick) : list).map(playedRow).join('') + '</div>';
   }
 
   // ───── まとめて記録する ─────
@@ -1275,6 +1305,13 @@ var BOOT = <?!= bootJson ?>;
     if (d.rec) return S.board && S.view === 'board' && S.board.tournament.archive && S.board.tournament.canManage ? openPast(S.board) : openRecord(d.rec);
     if (d.mo) return toggleMonth(d.mo);
     if (d.sub) { S.sub = d.sub; return render(); }
+    if (el.id === 'openMates') { S.mates = true; S.mate = ''; render(); return window.scrollTo(0, 0); }
+    if (el.id === 'matesBack') { S.mates = false; render(); return window.scrollTo(0, 0); }
+    if (d.mate !== undefined) {
+      S.mate = S.mate === d.mate ? '' : d.mate; render();
+      [].forEach.call(document.querySelectorAll('[data-mate]'), function (b) { if (b.dataset.mate === d.mate) b.focus({ preventScroll: true }); });
+      return;
+    }
     if (d.prize !== undefined) {
       var was = S.prize; S.prize = d.prize === was ? '' : d.prize; render();
       var tile = document.querySelector('.st[data-prize="' + (d.prize || was) + '"]'); if (tile) tile.focus({ preventScroll: true });
