@@ -143,7 +143,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
 .st{background:var(--card);border:1px solid var(--line);border-radius:12px;text-align:center;padding:10px 4px}
 .st b{display:block;font-family:"M PLUS Rounded 1c",sans-serif;font-size:21px;line-height:1.4}.st span{font-size:12px;color:var(--sub)}
-button.st{color:var(--ink);font:inherit;min-height:0}.stats:not(.md) button.st b:after,.md button.st span:last-child:after{content:"›";color:var(--sub);margin-left:4px;font-weight:700}.md button.st span:last-child:after{color:inherit}.st.on{outline:3px solid var(--grass2);outline-offset:1px}.pz{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px}.md{margin-top:-6px}.md .st{display:flex;justify-content:center;align-items:baseline;gap:5px;padding:5px 4px}.md .st b{font-size:19px}.md .st[class*=" g"] span{color:inherit}
+button.st{color:var(--ink);font:inherit;min-height:0}.stats:not(.md) button.st b:after,.md button.st span:last-child:after{content:"›";color:var(--sub);margin-left:4px;font-weight:700}.md button.st span:last-child:after{color:inherit}.st.on{outline:3px solid var(--grass2);outline-offset:1px}.pal{font-size:14px;margin:0 0 6px}.pals{margin-bottom:14px}.pals .pk span{margin-left:6px;font-size:13px;font-weight:400}.pals .more{border-style:dashed;color:var(--sub)}.pz{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px}.md{margin-top:-6px}.md .st{display:flex;justify-content:center;align-items:baseline;gap:5px;padding:5px 4px}.md .st b{font-size:19px}.md .st[class*=" g"] span{color:inherit}
 .hs{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;line-height:1.4;overflow-wrap:anywhere}.hs+.hs{border-top:1px dashed var(--line)}
 .hs .topen{font-size:16px}.hs>div{flex:1}
 .pt .slots{margin:8px 0}
@@ -471,6 +471,7 @@ var BOOT = <?!= bootJson ?>;
   }
 
   // ───── メンバー別の成績 ─────
+  var MAX_PALS = 6; // 一緒に出た人は、多い順にここまで出しておく
   function memberHtml(past) {
     var played = {}, names = {}; // メンバーID → 出た大会。確定チームで出たものだけ数える
     S.users.forEach(function (u) { names[u.id] = u.name; });
@@ -493,8 +494,18 @@ var BOOT = <?!= bootJson ?>;
     if (!list.length) return h + '<p class="empty" style="margin-top:14px">' + esc(names[who]) + 'さんの記録はまだありません。</p>';
     var graded = list.filter(function (r) { return r.x.grade; });
     var best = graded.slice().sort(function (a, b) { return a.x.order - b.x.order; })[0];
-    // 入賞・優勝・2位・3位の枠を押すと、一覧がその大会だけになる。もう一度押すと元に戻る
-    var prize = function (k) { return graded.filter(function (r) { return isMedal(r.x) && (k === 'all' || Number(r.x.rank) === Number(k)); }); };
+    // 一緒に出た人と回数。サークル外の人は名前で数える
+    var mateKey = function (p) { return 'with:' + (p.id || '外:' + p.name); }, mates = {};
+    list.forEach(function (r) {
+      r.x.people.forEach(function (p) {
+        if (p.id === who) return;
+        var k = mateKey(p);
+        (mates[k] = mates[k] || { key: k, name: p.id ? names[p.id] : p.name, guest: !p.id, list: [] }).list.push(r);
+      });
+    });
+    var pals = Object.keys(mates).map(function (k) { return mates[k]; }).sort(function (a, b) { return b.list.length - a.list.length || (a.name < b.name ? -1 : 1); });
+    // 入賞・優勝・2位・3位の枠や、一緒に出た人を押すと、一覧がその大会だけになる。もう一度押すと元に戻る
+    var prize = function (k) { return mates[k] ? mates[k].list : graded.filter(function (r) { return isMedal(r.x) && (k === 'all' || Number(r.x.rank) === Number(k)); }); };
     var pick = S.prize && prize(S.prize).length ? S.prize : '';
     var st = function (v, l, k, cls) {
       var c = 'st' + (cls || ''), body = '<b>' + esc(v) + '</b><span>' + l + '</span>';
@@ -506,7 +517,10 @@ var BOOT = <?!= bootJson ?>;
       var c = prize(n).length;
       return st(c, '回', String(n), c ? ' g' + n : '').replace('<b>', '<span>' + name(n) + '</span><b>');
     }).join('') + '</div>' +
-      (pick ? '<div class="pz"><b class="r">' + (pick === 'all' ? '入賞した' : name(Number(pick)) + 'の') + '大会</b><button class="sm ghost" data-prize="">すべて表示</button></div>' : '') +
+      (pals.length ? '<h3 class="r pal">一緒に出た人</h3><div class="pks pals">' + (S.allPals ? pals : pals.slice(0, MAX_PALS)).map(function (m) {
+        return '<button class="pk' + (pick === m.key ? ' on' : '') + '" data-prize="' + esc(m.key) + '" aria-pressed="' + (pick === m.key) + '">' + esc(m.name) + (m.guest ? '（外）' : '') + '<span>' + m.list.length + '回</span></button>';
+      }).join('') + (pals.length > MAX_PALS ? '<button class="pk more" id="allPals">' + (S.allPals ? '少なく表示' : 'ほか' + (pals.length - MAX_PALS) + '人') + '</button>' : '') + '</div>' : '') +
+      (pick ? '<div class="pz"><b class="r">' + (mates[pick] ? esc(mates[pick].name) + 'さんと出た' : pick === 'all' ? '入賞した' : name(Number(pick)) + 'の') + '大会</b><button class="sm ghost" data-prize="">すべて表示</button></div>' : '') +
       '<div class="card" style="padding:4px 14px">' +
       (pick ? prize(pick) : list).map(function (r) {
         return '<div class="hs"><div><span class="empty">' + esc(String(r.t.date).replace(/-0?/g, '/')) + (r.t.record.teamCount ? ' · ' + esc(r.t.record.teamCount + unitOf(r.t)) : '') + '</span>' +
@@ -1275,9 +1289,10 @@ var BOOT = <?!= bootJson ?>;
     if (d.rec) return S.board && S.view === 'board' && S.board.tournament.archive && S.board.tournament.canManage ? openPast(S.board) : openRecord(d.rec);
     if (d.mo) return toggleMonth(d.mo);
     if (d.sub) { S.sub = d.sub; return render(); }
+    if (el.id === 'allPals') { S.allPals = !S.allPals; render(); return $('allPals').focus({ preventScroll: true }); }
     if (d.prize !== undefined) {
       var was = S.prize; S.prize = d.prize === was ? '' : d.prize; render();
-      var tile = document.querySelector('.st[data-prize="' + (d.prize || was) + '"]'); if (tile) tile.focus({ preventScroll: true });
+      var tile = [].filter.call(document.querySelectorAll('.stats [data-prize],.pals [data-prize]'), function (b) { return b.dataset.prize === (d.prize || was); })[0]; if (tile) tile.focus({ preventScroll: true });
       return;
     }
     if (el.id === 'newPast') return openPast();
@@ -1465,7 +1480,11 @@ var BOOT = <?!= bootJson ?>;
       if (S.board && S.board.me && !S.board.me.teamId && !S.board.record.teams.length) openPastTeam(S.board);
       return;
     }
-    if (e.target.id === 'who') { S.who = e.target.value; return render(); }
+    if (e.target.id === 'who') {
+      S.who = e.target.value; S.allPals = false;
+      if (/^with:/.test(S.prize || '')) S.prize = ''; // 「誰と」は人ごとに違うので、しぼり込みを戻す
+      return render();
+    }
     if (e.target.id === 'p_format') { readPast(); return drawTeams(); }
     if (e.target.classList.contains('pm') && e.target.value) {
       readPast().teams[+e.target.closest('[data-pt]').dataset.pt].members.push(e.target.value);
