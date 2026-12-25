@@ -120,7 +120,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .tabs button{min-height:40px;background:transparent}.tabs button.on{background:var(--grass);color:#fff}
 .tabs .n{display:inline-block;min-width:20px;border-radius:999px;background:var(--red);color:#fff;font-size:12px;line-height:20px;padding:0 6px;margin-left:6px}
 .zone.todo{background:var(--warnbg);border:1px solid var(--wood);margin:0 0 16px}.zone.todo .dot{background:var(--maybe)}.zone.todo .card{margin:8px 0 0;padding:12px 14px}
-.yr{font-size:17px;margin:10px 0 2px}.yr small{color:var(--sub);font-size:13px;margin-left:4px}
+.yr{font-size:17px;margin:10px 0 2px}.recs+.yr{margin-top:22px}.yr small{color:var(--sub);font-size:13px;margin-left:4px}
 .mo{font-size:15px;margin:4px 0 2px}.mo button{min-height:36px;display:flex;align-items:center;gap:6px;width:100%;padding:0 2px;background:transparent;color:var(--grass2)}.mo button::after{content:"";flex:1;border-top:1.5px solid var(--line);margin-left:6px}.mo i{font-style:normal;width:1em}.mo small{color:var(--sub);font-size:13px;font-weight:400}.yr+.mo{margin-top:0}
 .recs{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0 12px;margin-bottom:8px}.recs.shut{display:none}
 .rec{padding:8px 0;line-height:1.4;overflow-wrap:anywhere}.rec+.rec{border-top:1px solid var(--line)}
@@ -451,14 +451,13 @@ var BOOT = <?!= bootJson ?>;
     // まだ誰も記録していない大会も並べる（成績待ちの大会は、上の「成績がまだの大会」に出る）
     var done = past.filter(function (t) { return t.record && (t.record.recorded || (!t.record.teams.length && !t.record.openTeams)); }).sort(byDate), year = '', month = '', closed = closedMonths();
     done.forEach(function (t) {
-      var y = String(t.date).slice(0, 4);
+      var y = String(t.date).slice(0, 4), m = String(t.date).slice(0, 7);
+      if (month && m !== month) h += '</div>'; // 前の月の枠は、年の見出しより先に閉じる
       if (y !== year) {
         year = y;
         h += '<h3 class="yr">' + esc(y) + '年<small>' + done.filter(function (x) { return String(x.date).slice(0, 4) === y; }).length + '大会</small></h3>';
       }
-      var m = String(t.date).slice(0, 7);
       if (m !== month) {
-        if (month) h += '</div>';
         month = m;
         var n = done.filter(function (x) { return String(x.date).slice(0, 7) === m; }).length, shut = closed.indexOf(m) >= 0;
         h += '<h4 class="mo"><button data-mo="' + esc(m) + '" aria-expanded="' + !shut + '"><i>' + (shut ? '▸' : '▾') + '</i>' + Number(m.slice(5)) + '月<small>' + n + '大会</small></button></h4><div class="recs' + (shut ? ' shut' : '') + '">';
