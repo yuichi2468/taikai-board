@@ -625,11 +625,9 @@ function apiBootstrap(db, userId) {
     entries.forEach(function (e) {
       if (e.tournamentId !== t.id) return;
       answered++;
-      if (e.intent === INTENT.YES) {
-        yes++;
-        // 大会ページの「チーム探し中」と同じ数え方（「出る」と答えて、まだチームに入っていない人）
-        if (isActive[e.userId] && !inTeam[t.id + '|' + e.userId]) seeking++;
-      }
+      if (e.intent === INTENT.YES) yes++;
+      // 大会ページの「探し中」と同じ数え方（「出る」か「検討中」と答えて、まだチームに入っていない人）
+      if ((e.intent === INTENT.YES || e.intent === INTENT.MAYBE) && isActive[e.userId] && !inTeam[t.id + '|' + e.userId]) seeking++;
       if (me && e.userId === me.id) myIntent = e.intent;
     });
     var myTeam = me ? joinedInTournament_(db, t.id, me.id) : null;
@@ -709,7 +707,7 @@ function apiBoard(db, tid, userId) {
     counts: {
       yes: yesCount, maybe: groups.maybe.length, no: groups.no.length, unanswered: groups.unanswered.length,
       confirmedTeams: teamViews.filter(function (x) { return x.status === TEAM_STATUS.DONE; }).length,
-      seeking: groups.seeking.length
+      seeking: groups.seeking.length + groups.maybe.filter(function (u) { return !inTeam[u.id]; }).length // 検討中の人も数える
     },
     teams: teamViews,
     groups: groups,
