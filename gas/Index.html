@@ -145,7 +145,7 @@ details summary{cursor:pointer;color:var(--sub);font-size:15px;min-height:32px}
 .st b{display:block;font-family:"M PLUS Rounded 1c",sans-serif;font-size:21px;line-height:1.4}.st span{font-size:12px;color:var(--sub)}
 button.st{color:var(--ink);font:inherit;min-height:0}.stats:not(.md) button.st b:after,.md button.st span:last-child:after{content:"›";color:var(--sub);margin-left:4px;font-weight:700}.md button.st span:last-child:after{color:inherit}.st.on{outline:3px solid var(--grass2);outline-offset:1px}.pz{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px}.md{margin-top:-6px}.md .st{display:flex;justify-content:center;align-items:baseline;gap:5px;padding:5px 4px}.md .st b{font-size:19px}.md .st[class*=" g"] span{color:inherit}
 .hs{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;line-height:1.4;overflow-wrap:anywhere}.hs+.hs{border-top:1px dashed var(--line)}
-.mgo{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:48px;padding:8px 14px;border:1px solid var(--line);font-size:15px}.mt+.mt{border-top:1px solid var(--line)}.mt>button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:50px;padding:8px 0;background:none;border-radius:0;font-size:16px;text-align:left;overflow-wrap:anywhere}.mt>button b{white-space:nowrap}.mt>button b:after{content:"▾";margin-left:8px;color:var(--sub);font-size:13px}.mt>button[aria-expanded=true] b:after{content:"▴"}.mt small,.mgo small{font-size:13px;font-weight:400;color:var(--sub);margin-left:2px}.mtl{padding:0 0 8px 12px;border-left:3px solid var(--okline);margin-bottom:10px}
+.mtabs small{font-size:13px;font-weight:400;margin-left:6px}.mgo{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:48px;padding:8px 14px;border:1px solid var(--line);font-size:15px}.mt+.mt{border-top:1px solid var(--line)}.mt>button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:50px;padding:8px 0;background:none;border-radius:0;font-size:16px;text-align:left;overflow-wrap:anywhere}.mt>button b{white-space:nowrap}.mt>button b:after{content:"▾";margin-left:8px;color:var(--sub);font-size:13px}.mt>button[aria-expanded=true] b:after{content:"▴"}.mt small,.mgo small{font-size:13px;font-weight:400;color:var(--sub);margin-left:2px}.mtl{padding:0 0 8px 12px;border-left:3px solid var(--okline);margin-bottom:10px}
 .hs .topen{font-size:16px}.hs>div{flex:1}
 .pt .slots{margin:8px 0}
 .pks{display:flex;flex-wrap:wrap;gap:6px}
@@ -506,9 +506,15 @@ var BOOT = <?!= bootJson ?>;
   }
   // 一緒に出た人の画面（個人成績から開く）。名前を押すと、その人と出た大会が下に開く
   function matesHtml() {
-    var p = playedBy(pastList()), mates = matesOf(p);
-    return '<section class="hero"><button class="back" id="matesBack">← 個人成績</button><h2>' + esc(p.names[p.who] || '') + 'さんと一緒に出た人</h2></section>' +
-      (mates.length ? '<div class="card" style="padding:4px 14px">' + mates.map(function (m) {
+    var p = playedBy(pastList()), mates = matesOf(p), met = {};
+    mates.forEach(function (m) { met[m.key] = true; });
+    var rest = S.users.filter(function (u) { return u.id !== p.who && !met[u.id]; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; }); // 今のメンバーだけ
+    var tab = function (k, label, n) { return '<button data-mtab="' + k + '" class="' + (!!S.notYet === !!k ? 'on' : '') + '" aria-pressed="' + (!!S.notYet === !!k) + '">' + label + '<small>' + n + '人</small></button>'; };
+    var h = '<section class="hero"><button class="back" id="matesBack">← 個人成績</button><h2>' + esc(p.names[p.who] || '') + 'さんと一緒に出た人</h2></section>' +
+      '<div class="sub mtabs">' + tab('', '出た人', mates.length) + tab('1', 'まだの人', rest.length) + '</div>';
+    if (S.notYet) return h + (rest.length ? '<p class="empty" style="margin:0 0 10px">まだ一度も一緒に出ていないメンバーです。</p><div class="pks">' + rest.map(function (u) { return '<span class="pk">' + esc(u.name) + '</span>'; }).join('') + '</div>' :
+      '<p class="empty">メンバー全員と、一度は一緒に出ています。</p>');
+    return h + (mates.length ? '<div class="card" style="padding:4px 14px">' + mates.map(function (m) {
         var open = S.mate === m.key;
         return '<div class="mt"><button data-mate="' + esc(m.key) + '" aria-expanded="' + open + '"><span>' + esc(m.name) + (m.guest ? '<small>（サークル外）</small>' : '') + '</span><b>' + m.list.length + '<small>回</small></b></button>' +
           (open ? '<div class="mtl">' + m.list.map(playedRow).join('') + '</div>' : '') + '</div>';
@@ -539,7 +545,7 @@ var BOOT = <?!= bootJson ?>;
       var c = prize(n).length;
       return st(c, '回', String(n), c ? ' g' + n : '').replace('<b>', '<span>' + name(n) + '</span><b>');
     }).join('') + '</div>' +
-      (mates.length ? '<button class="card mgo" id="openMates"><span>一緒に出た人</span><b>' + mates.length + '<small>人 ›</small></b></button>' : '') +
+      '<button class="card mgo" id="openMates"><span>一緒に出た人</span><b>' + mates.length + '<small>人 ›</small></b></button>' +
       (pick ? '<div class="pz"><b class="r">' + (pick === 'all' ? '入賞した' : name(Number(pick)) + 'の') + '大会</b><button class="sm ghost" data-prize="">すべて表示</button></div>' : '') +
       '<div class="card" style="padding:4px 14px">' +
       (pick ? prize(pick) : list).map(playedRow).join('') + '</div>';
@@ -1306,8 +1312,9 @@ var BOOT = <?!= bootJson ?>;
     if (d.rec) return S.board && S.view === 'board' && S.board.tournament.archive && S.board.tournament.canManage ? openPast(S.board) : openRecord(d.rec);
     if (d.mo) return toggleMonth(d.mo);
     if (d.sub) { S.sub = d.sub; return render(); }
-    if (el.id === 'openMates') { S.mates = true; S.mate = ''; render(); return window.scrollTo(0, 0); }
+    if (el.id === 'openMates') { S.mates = true; S.mate = ''; S.notYet = false; render(); return window.scrollTo(0, 0); }
     if (el.id === 'matesBack') { S.mates = false; render(); return window.scrollTo(0, 0); }
+    if (d.mtab !== undefined) { S.notYet = !!d.mtab; render(); return document.querySelector('.mtabs .on').focus({ preventScroll: true }); }
     if (d.mate !== undefined) {
       S.mate = S.mate === d.mate ? '' : d.mate; render();
       [].forEach.call(document.querySelectorAll('[data-mate]'), function (b) { if (b.dataset.mate === d.mate) b.focus({ preventScroll: true }); });
